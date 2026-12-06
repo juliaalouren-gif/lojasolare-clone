@@ -12,7 +12,8 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { sendPixReminder, sendPixReminder2h, sendPixReminder4h } from '../lib/send-notification.js';
+import { sendPixReminder, sendPixReminder2h, sendPixReminder4h, notifyPaymentApproved, schedulePostPurchaseEmails, scheduleUpsellOfferEmail } from '../lib/send-notification.js';
+import { sendWhatsApp } from '../lib/whatsapp.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
 
@@ -78,7 +79,41 @@ export default async function handler(req, res) {
             await supabase.from('orders').update({ status: liveStatus }).eq('id', order.id);
           }
           if (liveStatus === 'approved') {
-            results.push({ id: order.id, skipped: 'already_paid' });
+            // Esse cron pode ser o primeiro a notar que o pedido foi pago
+            // (cliente fechou a aba antes do webhook/checagem do checkout
+            // confirmarem) — sem isso, o pedido ficava marcado como aprovado
+            // pra sempre sem ninguém nunca ter avisado o cliente. A busca
+            // acima já garante que order.status não era "approved" ainda.
+            const firstName = (order.customer_name || '').trim().split(' ')[0];
+            await sendWhatsApp(order.customer_phone,
+              `Olá ${firstName}, seu pedido foi confirmado e logo sairá para entrega, lembrando que nosso prazo de entrega é de 8 dias`
+            ).catch(() => {});
+
+            await notifyPaymentApproved({
+              customerName: order.customer_name,
+              customerEmail: order.customer_email,
+              customerPhone: order.customer_phone,
+              totalPrice: order.total_price,
+              shippingMethod: order.shipping_method,
+              orderId: order.id,
+            }).catch(e => console.error('[PixReminders] notifyPaymentApproved failed:', e));
+
+            schedulePostPurchaseEmails({
+              customerName: order.customer_name,
+              customerEmail: order.customer_email,
+              orderId: order.id,
+            }).catch(e => console.error('[PixReminders] schedulePostPurchaseEmails failed:', e));
+
+            if ((addr.productType || 'solar') === 'solar') {
+              scheduleUpsellOfferEmail({
+                customerName: order.customer_name,
+                customerEmail: order.customer_email,
+                offerUrl: `${process.env.SITE_URL}/upsell-pix.html?orderId=${order.id}`,
+                delayMs: 30 * 1000,
+              }).catch(e => console.error('[PixReminders] scheduleUpsellOfferEmail failed:', e));
+            }
+
+            results.push({ id: order.id, skipped: 'already_paid', notified: true });
             continue;
           }
         }
