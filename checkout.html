@@ -540,6 +540,13 @@
         }
         @keyframes spin { to { transform: rotate(360deg); } }
         .loading-text { margin-top: 14px; font-weight: 600; color: var(--primary); font-size: 14px; }
+        .overlay-box { display: flex; flex-direction: column; align-items: center; max-width: 320px; padding: 0 20px; text-align: center; }
+        .overlay-icon { font-size: 44px; line-height: 1; }
+        .overlay-reason { margin-top: 8px; color: #6b7280; font-size: 13px; line-height: 1.5; }
+        .overlay-retry-btn {
+            margin-top: 20px; background: var(--accent); color: #fff; border: none;
+            padding: 12px 28px; border-radius: 8px; font-weight: 700; font-size: 14px; cursor: pointer;
+        }
 
         /* ── PAYMENT MINI SUMMARY (Step 3) ── */
         .payment-mini-summary {
@@ -779,8 +786,10 @@
 <body>
 
 <div class="loading-overlay" id="loading-overlay">
-    <div class="spinner"></div>
-    <p class="loading-text">Processando pagamento...</p>
+    <div class="overlay-box" id="loading-overlay-box">
+        <div class="spinner"></div>
+        <p class="loading-text">Processando pagamento...</p>
+    </div>
 </div>
 
 <header class="checkout-header">
@@ -1643,6 +1652,30 @@
         return 'visa';
     }
 
+    // Deixa claro pro cliente o que está acontecendo depois que ele aperta
+    // "Finalizar Pagamento" — sem isso, quem tem o cartão recusado não vê
+    // nenhum aviso e fica clicando de novo sem saber o motivo.
+    function showPaymentOverlay(state, reason) {
+        const overlay = document.getElementById('loading-overlay');
+        const box = document.getElementById('loading-overlay-box');
+        overlay.classList.add('active');
+        if (state === 'loading') {
+            box.innerHTML = '<div class="spinner"></div><p class="loading-text">Processando pagamento...</p>';
+        } else if (state === 'success') {
+            box.innerHTML = '<div class="overlay-icon">✅</div><p class="loading-text">Pedido confirmado!</p>';
+        } else if (state === 'error') {
+            box.innerHTML = '<div class="overlay-icon">❌</div><p class="loading-text">Cartão reprovado</p>'
+                + '<p class="overlay-reason">' + (reason || 'Verifique os dados ou tente outro cartão.') + '</p>'
+                + '<button type="button" class="overlay-retry-btn" onclick="closePaymentOverlay()">Tentar novamente</button>';
+        }
+    }
+
+    function closePaymentOverlay() {
+        document.getElementById('loading-overlay').classList.remove('active');
+        const btn = document.getElementById('btn-card-submit');
+        if (btn) btn.disabled = false;
+    }
+
     async function payWithCard() {
         if (!validateStep1() || !validateStep2()) {
             alert('Verifique os dados dos passos anteriores.');
@@ -1664,7 +1697,9 @@
         const expYear = expYear2d.length === 2 ? '20' + expYear2d : expYear2d;
         const cpfDigits = document.getElementById('cust-cpf').value.replace(/\D/g, '');
 
-        document.getElementById('loading-overlay').classList.add('active');
+        const submitBtn = document.getElementById('btn-card-submit');
+        submitBtn.disabled = true;
+        showPaymentOverlay('loading');
         try {
             const cardPaymentMethodId = await detectCardPaymentMethodId(number);
 
@@ -1681,7 +1716,7 @@
             const tokenResult = await createCardToken(cardFields);
 
             if (!tokenResult?.id) {
-                alert(tokenResult?.error || 'Dados do cartão inválidos.');
+                showPaymentOverlay('error', tokenResult?.error || 'Dados do cartão inválidos.');
                 return;
             }
 
@@ -1731,7 +1766,7 @@
             if (!res.ok) {
                 const reason = result.error || 'Erro desconhecido';
                 console.error('Card payment error:', result);
-                alert(`Pagamento recusado.\nMotivo: ${reason}\n\nVerifique os dados ou tente com outro cartão.`);
+                showPaymentOverlay('error', reason);
             } else if (result.status === 'approved') {
                 if (typeof fbq !== 'undefined') {
                     fbq('track','Purchase',{value:total,currency:'BRL',num_items:1,content_ids:['solare-luminaria'],content_type:'product'});
@@ -1745,6 +1780,7 @@
                 const dest = (result.orderId && productType === 'solar')
                     ? `/upsell-v2.html?orderId=${result.orderId}`
                     : `/obrigado.html?id=${result.id}&type=card&total=${total}`;
+                showPaymentOverlay('success');
                 gtag('event', 'conversion', {
                     'send_to': 'AW-17714329725/033BCIzz6JwcEP3w7P5B',
                     'value': total,
@@ -1756,13 +1792,11 @@
             } else {
                 const reason = result.error || 'Verifique os dados ou o limite do cartão.';
                 console.error('Card payment declined:', result);
-                alert(`Pagamento recusado: ${reason}`);
+                showPaymentOverlay('error', reason);
             }
         } catch (e) {
             console.error('Card payment error:', e);
-            alert('Erro ao processar pagamento. Verifique sua internet e tente novamente.');
-        } finally {
-            document.getElementById('loading-overlay').classList.remove('active');
+            showPaymentOverlay('error', 'Erro ao processar pagamento. Verifique sua internet e tente novamente.');
         }
     }
 
