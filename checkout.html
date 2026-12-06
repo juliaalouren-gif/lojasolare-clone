@@ -19,6 +19,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Finalizar Compra — Solare</title>
     <script src="https://sdk.mercadopago.com/js/v2"></script>
+    <script src="https://www.mercadopago.com/v2/security.js" view="checkout"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -1720,6 +1721,7 @@
                     orderBumps:          selectedBumps,
                     productName:         productName,
                     productType:         productType,
+                    deviceId:            window.MP_DEVICE_SESSION_ID || null,
                 })
             });
 
@@ -1794,6 +1796,7 @@
                     orderBumps: selectedBumps,
                     productName: productName,
                     productType: productType,
+                    deviceId: window.MP_DEVICE_SESSION_ID || null,
                 })
             });
             const result = await res.json();

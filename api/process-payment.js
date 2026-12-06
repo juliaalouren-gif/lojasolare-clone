@@ -41,6 +41,7 @@ export default async function handler(req, res) {
       orderBumps,
       productName,
       productType,
+      deviceId,
     } = req.body;
 
     // Server-side bump price map — luminaria price varies by product.
@@ -151,6 +152,12 @@ export default async function handler(req, res) {
       'Content-Type': 'application/json',
       'X-Idempotency-Key': `solare-${internalOrderId}`,
     };
+    // ID de dispositivo do script antifraude do MP (security.js) — ajuda a
+    // reduzir recusa por "alto risco". Opcional: se não vier (script ainda
+    // não carregou, bloqueador de script, etc.), segue sem ele normalmente.
+    if (typeof deviceId === 'string' && deviceId.trim()) {
+      mpHeaders['X-meli-session-id'] = deviceId.trim();
+    }
     __lap('antes do fetch Mercado Pago');
     const mpResponse = await fetch(`${MP_BASE}/v1/payments`, {
       method:  'POST',
