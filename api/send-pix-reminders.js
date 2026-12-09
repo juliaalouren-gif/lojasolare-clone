@@ -12,7 +12,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { sendPixReminder, sendPixReminder2h, sendPixReminder4h, notifyPaymentApproved, schedulePostPurchaseEmails, scheduleUpsellOfferEmail } from '../lib/send-notification.js';
+import { sendPixReminder, sendPixReminder2h, sendPixReminder4h, notifyPaymentApproved, notifyPixExpired, schedulePostPurchaseEmails, scheduleUpsellOfferEmail } from '../lib/send-notification.js';
 import { sendWhatsApp } from '../lib/whatsapp.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
@@ -60,8 +60,15 @@ export default async function handler(req, res) {
       if (addr.upsell === true) continue; // só o Pix da compra principal
       if (!order.customer_email) continue;
 
-      const dueStage = STAGES.find(s => !addr[s.flag] && (Date.now() - new Date(order.created_at).getTime()) >= s.minMs);
-      if (!dueStage) continue;
+      const ageMs = Date.now() - new Date(order.created_at).getTime();
+      const dueStage = STAGES.find(s => !addr[s.flag] && ageMs >= s.minMs);
+      // A Stone não avisa quando o Pix expira (a cobrança continua
+      // "aguardando pagamento"), então é este cron que detecta a expiração e
+      // manda o e-mail "Seu Pix expirou" — no Mercado Pago quem fazia isso
+      // era o webhook de cancelamento.
+      const needsExpiryCheck = order.payment_gateway === 'pagarme'
+        && order.status === 'pending' && !addr.pixExpiredSent && ageMs >= 30 * 60 * 1000;
+      if (!dueStage && !needsExpiryCheck) continue;
 
       try {
         // Confere o status real antes de mandar — webhook pode ainda não
@@ -73,10 +80,35 @@ export default async function handler(req, res) {
         if (chargeRes.ok) {
           const chargeData = await chargeRes.json();
           const liveStatus = isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
-          if (liveStatus !== order.status) {
-            await supabase.from('orders').update({ status: liveStatus }).eq('id', order.id);
-          }
+          let flippedToApproved = false;
           if (liveStatus === 'approved') {
+            // Só notifica se for este cron que mudou o pedido para aprovado
+            // (o webhook ou a página de obrigado podem ter confirmado antes).
+            const { data: flipped } = await supabase.from('orders')
+              .update({ status: 'approved' })
+              .eq('id', order.id).neq('status', 'approved').select('id');
+            flippedToApproved = !!flipped?.length;
+            if (!flippedToApproved) {
+              results.push({ id: order.id, skipped: 'already_paid', notified: false });
+              continue;
+            }
+          } else if (liveStatus !== order.status) {
+            await supabase.from('orders').update({ status: liveStatus }).eq('id', order.id).eq('status', order.status);
+          }
+
+          const expiresAt = Date.parse(chargeData?.last_transaction?.expires_at || '');
+          if (needsExpiryCheck && liveStatus === 'pending' && expiresAt && Date.now() > expiresAt) {
+            await notifyPixExpired({ customerName: order.customer_name, customerEmail: order.customer_email })
+              .catch(e => console.error('[PixReminders] notifyPixExpired failed:', e));
+            addr.pixExpiredSent = true;
+            await supabase.from('orders')
+              .update({ customer_address: { ...addr } })
+              .eq('id', order.id);
+            results.push({ id: order.id, stage: 'pixExpiredSent', sent: true });
+            continue;
+          }
+
+          if (flippedToApproved) {
             // Esse cron pode ser o primeiro a notar que o pedido foi pago
             // (cliente fechou a aba antes do webhook/checagem do checkout
             // confirmarem) — sem isso, o pedido ficava marcado como aprovado
@@ -116,6 +148,7 @@ export default async function handler(req, res) {
           }
         }
 
+        if (!dueStage) continue;
         await dueStage.send(order);
 
         await supabase
