@@ -4,7 +4,7 @@
  * precisar preencher nada de novo. Chamado pela aba "Etiquetas" do painel.
  */
 import { createClient } from '@supabase/supabase-js';
-import { packageForQuantity, quoteCheapest, createCartItem, checkoutOrders, getOrderInfo } from '../lib/superfrete.js';
+import { packageForQuantity, quoteCheapest, createCartItem, checkoutOrders, getOrderInfo, getBalance } from '../lib/superfrete.js';
 import { sendTrackingEmail } from '../lib/send-notification.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,6 +74,21 @@ export default async function handler(req, res) {
     console.log(`[SuperFrete] [${order.id}] cotando frete...`);
     const quote = await quoteCheapest({ toPostalCode: cep, pkg });
     console.log(`[SuperFrete] [${order.id}] cotado: ${quote.company?.name} R$${quote.price}`);
+
+    // Confere o saldo antes de criar/pagar — sem saldo a SuperFrete devolve
+    // um erro genérico em texto e deixa um item solto no carrinho.
+    try {
+      const { balance } = await getBalance();
+      const price = Number(quote.price) || 0;
+      if (Number(balance) < price) {
+        const brl = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;
+        return res.status(400).json({
+          error: `Saldo insuficiente na SuperFrete: ${brl(balance)} disponível, a etiqueta custa ${brl(price)}. Adicione saldo na SuperFrete e tente de novo.`,
+        });
+      }
+    } catch (e) {
+      console.error(`[SuperFrete] [${order.id}] não consegui consultar o saldo:`, e.message);
+    }
 
     const phoneDigits = String(order.customer_phone || '').replace(/\D/g, '').slice(-11).padStart(11, '0');
     const to = {
