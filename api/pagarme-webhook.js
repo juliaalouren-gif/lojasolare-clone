@@ -18,8 +18,11 @@ export default async function handler(req, res) {
     // A Pagar.me não documenta assinatura HMAC de webhook (diferente do
     // Mercado Pago), então a URL configurada no painel carrega um segredo
     // próprio: .../api/pagarme-webhook?secret=XXXX
-    const expectedSecret = process.env.PAGARME_WEBHOOK_SECRET;
-    if (expectedSecret && req.query?.secret !== expectedSecret) {
+    // Aceita mais de um segredo separado por vírgula (ex.: webhook antigo e
+    // novo cadastrados no painel ao mesmo tempo).
+    const expectedSecrets = (process.env.PAGARME_WEBHOOK_SECRET || '')
+      .split(',').map(s => s.trim()).filter(Boolean);
+    if (expectedSecrets.length && !expectedSecrets.includes(req.query?.secret)) {
       console.warn('[Webhook] Segredo inválido na URL — ignorando');
       return res.status(401).json({ error: 'Unauthorized' });
     }
