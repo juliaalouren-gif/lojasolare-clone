@@ -5,12 +5,18 @@ import { sendMetaEvent } from '../lib/meta-capi.js';
 import { sendWhatsApp } from '../lib/whatsapp.js';
 import { isValidOrderTotal } from '../lib/order-pricing.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus, buildMpPayer, getMpProductInfo, buildMpAdditionalInfo, getClientIp } from '../lib/mercadopago.js';
+import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus, buildPagarmeCustomer } from '../lib/pagarme.js';
 import { upsertBrevoContact, BREVO_LISTS } from '../lib/brevo.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
+
+// Chave de configuração: qual gateway processa os pagamentos agora.
+// 'mercadopago' (padrão) ou 'pagarme'. Trocar isso é a "virada de chave" —
+// nenhum outro código muda quando se testa/ativa a Stone.
+const ACTIVE_GATEWAY = process.env.ACTIVE_PAYMENT_GATEWAY === 'pagarme' ? 'pagarme' : 'mercadopago';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
@@ -101,94 +107,175 @@ export default async function handler(req, res) {
     const lastName   = nameParts.slice(1).join(' ') || firstName;
     const internalOrderId = randomUUID();
 
-    // ── Montar pagamento Mercado Pago ──────────────────────
     // Item, descrição e foto reais do produto comprado (não um texto
-    // genérico) + dados completos do comprador (telefone, endereço de
-    // entrega, IP) — tudo isso ajuda a análise de risco do Mercado Pago a
+    // genérico) — usado nos dois gateways, ajuda a análise de risco a
     // aprovar a compra com mais confiança.
     const productInfo = getMpProductInfo(productType);
-    const paymentBody = {
-      transaction_amount: parsedTotal,
-      description: `${productName || productInfo.title} — Kit ${quantity} unidades`,
-      notification_url: `${process.env.SITE_URL}/api/mp-webhook`,
-      external_reference: internalOrderId,
-      statement_descriptor: 'SOLARE',
-      additional_info: {
+
+    let gatewayPaymentId, paymentStatus, rejectionReason = null;
+    let qrCode = null, qrCodeBase64 = null, qrCodeUrl = null;
+
+    if (ACTIVE_GATEWAY === 'pagarme') {
+      // ── Montar e chamar pedido na Pagar.me/Stone (API v5) ────────
+      const orderBody = {
         items: [{
-          id: productInfo.id,
-          title: `${productName || productInfo.title} — Kit ${parsedQty} unidades`,
-          description: productInfo.description,
-          category_id: 'home',
-          picture_url: `${process.env.SITE_URL}/${productInfo.picture}`,
+          amount: Math.round(parsedTotal * 100),
+          description: `${productName || productInfo.title} — Kit ${quantity} unidades`,
           quantity: 1,
-          unit_price: parsedTotal,
+          code: productInfo.id,
         }],
-        ...buildMpAdditionalInfo({
-          firstName, lastName,
-          phone: customerPhone,
-          address: customerAddress,
-          ipAddress: getClientIp(req),
+        customer: buildPagarmeCustomer({
+          name: customerName, email: customerEmail, cpf: cpfDigits,
+          phone: customerPhone, address: customerAddress,
         }),
-      },
-      payer: buildMpPayer({
-        email: customerEmail, cpf: cpfDigits,
-        firstName, lastName, address: customerAddress,
-      }),
-    };
+        metadata: { internal_order_id: internalOrderId },
+      };
 
-    if (isPix) {
-      paymentBody.payment_method_id = 'pix';
-      paymentBody.date_of_expiration = new Date(Date.now() + 30 * 60 * 1000).toISOString(); // 30 minutos, igual ao fluxo anterior
+      if (isPix) {
+        orderBody.payments = [{
+          payment_method: 'pix',
+          pix: { expires_in: 1800 }, // 30 minutos, igual ao Mercado Pago
+        }];
+      } else {
+        orderBody.payments = [{
+          payment_method: 'credit_card',
+          credit_card: {
+            installments: parseInt(installments) || 1,
+            statement_descriptor: 'SOLARE',
+            card_token: cardToken,
+          },
+        }];
+      }
+
+      __lap('antes do fetch Pagar.me');
+      const pagarmeResponse = await fetch(`${PAGARME_BASE}/orders`, {
+        method:  'POST',
+        headers: { ...pagarmeAuthHeader(), 'Content-Type': 'application/json', 'Idempotency-Key': `solare-${internalOrderId}` },
+        body: JSON.stringify(orderBody),
+      });
+      __lap('depois do fetch Pagar.me (response recebida)');
+
+      const pagarmeResult = await pagarmeResponse.json();
+      __lap('depois do .json() da Pagar.me');
+
+      if (!pagarmeResponse.ok) {
+        console.error('[Pagar.me Error]', JSON.stringify(pagarmeResult));
+        const rawMsg = pagarmeResult?.message
+          || pagarmeResult?.errors?.[Object.keys(pagarmeResult?.errors || {})[0]]?.[0]
+          || 'Erro no processamento.';
+        return res.status(400).json({ error: String(rawMsg).replace(/null$/i, '').trim(), details: pagarmeResult });
+      }
+
+      const charge = pagarmeResult.charges?.[0];
+      gatewayPaymentId = String(charge?.id || pagarmeResult.id);
+      paymentStatus = mapChargeStatus(charge?.status);
+
+      if (paymentStatus === 'rejected') {
+        const technicalReason = charge?.last_transaction?.acquirer_message || charge?.last_transaction?.status || 'Pagamento recusado.';
+        console.warn('[Pagar.me] Cobrança recusada', { chargeId: gatewayPaymentId, status: charge?.status, technicalReason });
+        rejectionReason = isPix
+          ? 'Não foi possível gerar o Pix no momento. Tente novamente em instantes ou use o cartão.'
+          : technicalReason;
+      }
+
+      if (isPix) {
+        const txData = charge?.last_transaction;
+        qrCode    = txData?.qr_code     ?? null;
+        qrCodeUrl = txData?.qr_code_url ?? null;
+      }
+
     } else {
-      paymentBody.token             = cardToken;
-      paymentBody.payment_method_id = cardPaymentMethodId || 'visa';
-      paymentBody.installments      = parseInt(installments) || 1;
-      paymentBody.capture           = true;
-    }
+      // ── Montar e chamar pagamento no Mercado Pago ────────────────
+      // Dados completos do comprador (telefone, endereço de entrega, IP)
+      // também ajudam a análise de risco do Mercado Pago a confiar na compra.
+      const paymentBody = {
+        transaction_amount: parsedTotal,
+        description: `${productName || productInfo.title} — Kit ${quantity} unidades`,
+        notification_url: `${process.env.SITE_URL}/api/mp-webhook`,
+        external_reference: internalOrderId,
+        statement_descriptor: 'SOLARE',
+        additional_info: {
+          items: [{
+            id: productInfo.id,
+            title: `${productName || productInfo.title} — Kit ${parsedQty} unidades`,
+            description: productInfo.description,
+            category_id: 'home',
+            picture_url: `${process.env.SITE_URL}/${productInfo.picture}`,
+            quantity: 1,
+            unit_price: parsedTotal,
+          }],
+          ...buildMpAdditionalInfo({
+            firstName, lastName,
+            phone: customerPhone,
+            address: customerAddress,
+            ipAddress: getClientIp(req),
+          }),
+        },
+        payer: buildMpPayer({
+          email: customerEmail, cpf: cpfDigits,
+          firstName, lastName, address: customerAddress,
+        }),
+      };
 
-    // ── Chamar API Mercado Pago ────────────────────────────
-    const mpHeaders = {
-      ...mpAuthHeader(),
-      'Content-Type': 'application/json',
-      'X-Idempotency-Key': `solare-${internalOrderId}`,
-    };
-    // ID de dispositivo do script antifraude do MP (security.js) — ajuda a
-    // reduzir recusa por "alto risco". Opcional: se não vier (script ainda
-    // não carregou, bloqueador de script, etc.), segue sem ele normalmente.
-    if (typeof deviceId === 'string' && deviceId.trim()) {
-      mpHeaders['X-meli-session-id'] = deviceId.trim();
-    }
-    __lap('antes do fetch Mercado Pago');
-    const mpResponse = await fetch(`${MP_BASE}/v1/payments`, {
-      method:  'POST',
-      headers: mpHeaders,
-      body: JSON.stringify(paymentBody),
-    });
-    __lap('depois do fetch Mercado Pago (response recebida)');
+      if (isPix) {
+        paymentBody.payment_method_id = 'pix';
+        paymentBody.date_of_expiration = new Date(Date.now() + 30 * 60 * 1000).toISOString(); // 30 minutos, igual ao fluxo anterior
+      } else {
+        paymentBody.token             = cardToken;
+        paymentBody.payment_method_id = cardPaymentMethodId || 'visa';
+        paymentBody.installments      = parseInt(installments) || 1;
+        paymentBody.capture           = true;
+      }
 
-    const mpResult = await mpResponse.json();
-    __lap('depois do .json() do Mercado Pago');
+      const mpHeaders = {
+        ...mpAuthHeader(),
+        'Content-Type': 'application/json',
+        'X-Idempotency-Key': `solare-${internalOrderId}`,
+      };
+      // ID de dispositivo do script antifraude do MP (security.js) — ajuda a
+      // reduzir recusa por "alto risco". Opcional: se não vier (script ainda
+      // não carregou, bloqueador de script, etc.), segue sem ele normalmente.
+      if (typeof deviceId === 'string' && deviceId.trim()) {
+        mpHeaders['X-meli-session-id'] = deviceId.trim();
+      }
+      __lap('antes do fetch Mercado Pago');
+      const mpResponse = await fetch(`${MP_BASE}/v1/payments`, {
+        method:  'POST',
+        headers: mpHeaders,
+        body: JSON.stringify(paymentBody),
+      });
+      __lap('depois do fetch Mercado Pago (response recebida)');
 
-    if (!mpResponse.ok) {
-      console.error('[Mercado Pago Error]', JSON.stringify(mpResult));
-      const rawMsg = mpResult?.message || mpResult?.cause?.[0]?.description || 'Erro no processamento.';
-      return res.status(400).json({ error: String(rawMsg).replace(/null$/i, '').trim(), details: mpResult });
-    }
+      const mpResult = await mpResponse.json();
+      __lap('depois do .json() do Mercado Pago');
 
-    const paymentStatus = mapPaymentStatus(mpResult.status);
+      if (!mpResponse.ok) {
+        console.error('[Mercado Pago Error]', JSON.stringify(mpResult));
+        const rawMsg = mpResult?.message || mpResult?.cause?.[0]?.description || 'Erro no processamento.';
+        return res.status(400).json({ error: String(rawMsg).replace(/null$/i, '').trim(), details: mpResult });
+      }
 
-    // Mesmo com HTTP 200, a cobrança em si pode ter sido recusada (cartão
-    // negado, chave Pix ausente/errada na conta, etc.). O motivo técnico
-    // sempre vai pro log do servidor; pro cliente só expomos o motivo cru em
-    // cartão (ele já espera ver "cartão recusado" e pode tentar outro) — no
-    // Pix, que o cliente não controla, mostramos uma mensagem genérica.
-    let rejectionReason = null;
-    if (paymentStatus === 'rejected') {
-      const technicalReason = mpResult.status_detail || 'Pagamento recusado.';
-      console.warn('[Mercado Pago] Cobrança recusada', { paymentId: mpResult.id, status: mpResult.status, technicalReason });
-      rejectionReason = isPix
-        ? 'Não foi possível gerar o Pix no momento. Tente novamente em instantes ou use o cartão.'
-        : technicalReason;
+      gatewayPaymentId = String(mpResult.id);
+      paymentStatus = mapPaymentStatus(mpResult.status);
+
+      // Mesmo com HTTP 200, a cobrança em si pode ter sido recusada (cartão
+      // negado, chave Pix ausente/errada na conta, etc.). O motivo técnico
+      // sempre vai pro log do servidor; pro cliente só expomos o motivo cru em
+      // cartão (ele já espera ver "cartão recusado" e pode tentar outro) — no
+      // Pix, que o cliente não controla, mostramos uma mensagem genérica.
+      if (paymentStatus === 'rejected') {
+        const technicalReason = mpResult.status_detail || 'Pagamento recusado.';
+        console.warn('[Mercado Pago] Cobrança recusada', { paymentId: mpResult.id, status: mpResult.status, technicalReason });
+        rejectionReason = isPix
+          ? 'Não foi possível gerar o Pix no momento. Tente novamente em instantes ou use o cartão.'
+          : technicalReason;
+      }
+
+      if (isPix) {
+        const txData = mpResult.point_of_interaction?.transaction_data;
+        qrCode       = txData?.qr_code        ?? null;
+        qrCodeBase64 = txData?.qr_code_base64 ?? null;
+      }
     }
 
     // ── Salvar no Supabase ────────────────────────────────
@@ -203,19 +290,18 @@ export default async function handler(req, res) {
       product_light_color: lightColor,
       total_price:         totalPrice,
       payment_method:      paymentMethodId,
-      mp_payment_id:       String(mpResult.id),
+      payment_gateway:     ACTIVE_GATEWAY,
+      mp_payment_id:       gatewayPaymentId,
       status:              paymentStatus,
       shipping_method:     shippingMethod,
       shipping_price:      shippingPrice,
     };
 
-    let qrCode = null;
-    let qrCodeBase64 = null;
     if (isPix) {
-      const txData = mpResult.point_of_interaction?.transaction_data;
-      qrCode       = txData?.qr_code        ?? null;
-      qrCodeBase64 = txData?.qr_code_base64 ?? null;
       orderData.pix_qr_code = qrCode;
+      // Mercado Pago manda a imagem em base64; Pagar.me manda uma URL
+      // hospedada — guarda cada um na coluna certa (obrigado.html já sabe
+      // usar qr_code_url quando qr_code_base64 vier vazio).
       orderData.pix_qr_code_base64 = qrCodeBase64;
     }
 
@@ -235,7 +321,9 @@ export default async function handler(req, res) {
     // ── Salvar cartão no Mercado Pago (habilita o upsell 1-click) ──
     // Só depois da venda aprovada e com um token separado: nada aqui pode
     // afetar a cobrança principal, então qualquer falha é apenas registrada.
-    if (!isPix && paymentStatus === 'approved' && productType === 'solar' && saveCardToken && order?.id) {
+    // Fase 1 da Pagar.me: upsell 1-click fica só no Mercado Pago por enquanto
+    // (api/process-upsell.js não tem o equivalente pra Pagar.me ainda).
+    if (ACTIVE_GATEWAY === 'mercadopago' && !isPix && paymentStatus === 'approved' && productType === 'solar' && saveCardToken && order?.id) {
       try {
         const normalizedEmail = customerEmail.trim().toLowerCase();
         const searchRes = await fetch(`${MP_BASE}/v1/customers/search?email=${encodeURIComponent(normalizedEmail)}`, {
@@ -293,7 +381,7 @@ export default async function handler(req, res) {
           content_type: 'product',
           num_items:    quantity,
         },
-        eventId: `purchase-${mpResult.id}`,
+        eventId: `purchase-${gatewayPaymentId}`,
       }).catch(e => console.error('Meta CAPI failed (non-fatal):', e));
     }
 
@@ -336,11 +424,11 @@ export default async function handler(req, res) {
       await notifyPaymentApproved({
         customerName, customerEmail, customerPhone,
         totalPrice, shippingMethod,
-        orderId: order?.id || mpResult.id,
+        orderId: order?.id || gatewayPaymentId,
       });
       schedulePostPurchaseEmails({
         customerName, customerEmail,
-        orderId: order?.id || mpResult.id,
+        orderId: order?.id || gatewayPaymentId,
       }).catch(e => console.error('Post-purchase emails failed (non-fatal):', e));
 
       // Upsell é exclusivo do produto da home (Luminária Solar) — mesma regra do redirect em tempo real
@@ -359,10 +447,11 @@ export default async function handler(req, res) {
       success:         true,
       status:          paymentStatus,
       error:           rejectionReason,
-      id:              mpResult.id,
+      id:              gatewayPaymentId,
       orderId:         order?.id || null,
       qr_code:         isPix ? qrCode : null,
       qr_code_base64:  isPix ? qrCodeBase64 : null,
+      qr_code_url:     isPix ? qrCodeUrl : null,
     });
 
   } catch (err) {

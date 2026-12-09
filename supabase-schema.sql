@@ -3,6 +3,12 @@
 -- Executar no SQL Editor: supabase.com → seu projeto → SQL Editor → New Query
 -- ============================================================
 
+-- Tabela "orders" já existe em produção — rodar só esta linha uma vez pra
+-- adicionar a coluna nova do gateway (o CREATE TABLE abaixo é só referência,
+-- não roda de novo numa tabela que já existe):
+-- ALTER TABLE orders ADD COLUMN payment_gateway TEXT DEFAULT 'mercadopago'
+--   CHECK (payment_gateway IN ('mercadopago', 'pagarme'));
+
 CREATE TABLE IF NOT EXISTS orders (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
@@ -25,6 +31,10 @@ CREATE TABLE IF NOT EXISTS orders (
 
   -- Payment info
   payment_method TEXT,
+  -- Qual gateway processou o pedido: 'mercadopago' (padrão) ou 'pagarme'.
+  -- Controlado pela env var ACTIVE_PAYMENT_GATEWAY em api/process-payment.js.
+  payment_gateway TEXT DEFAULT 'mercadopago'
+    CHECK (payment_gateway IN ('mercadopago', 'pagarme')),
   mp_payment_id TEXT,
   pix_qr_code TEXT,
   pix_qr_code_base64 TEXT,

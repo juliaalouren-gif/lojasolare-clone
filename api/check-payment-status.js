@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { notifyPaymentApproved, schedulePostPurchaseEmails } from '../lib/send-notification.js';
 import { sendMetaEvent } from '../lib/meta-capi.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
+import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -29,17 +30,18 @@ export default async function handler(req, res) {
       return res.status(200).json({ status: 'approved' });
     }
 
-    // 2. Consultar diretamente a API do Mercado Pago
-    const mpRes = await fetch(`${MP_BASE}/v1/payments/${payment_id}`, {
-      headers: mpAuthHeader(),
-    });
+    // 2. Consultar diretamente na API do gateway que processou esse pedido
+    const isPagarme = order?.payment_gateway === 'pagarme';
+    const gatewayRes = isPagarme
+      ? await fetch(`${PAGARME_BASE}/charges/${payment_id}`, { headers: pagarmeAuthHeader() })
+      : await fetch(`${MP_BASE}/v1/payments/${payment_id}`, { headers: mpAuthHeader() });
 
-    if (!mpRes.ok) {
+    if (!gatewayRes.ok) {
       return res.status(200).json({ status: order?.status || 'pending' });
     }
 
-    const paymentData = await mpRes.json();
-    const mpStatus = mapPaymentStatus(paymentData.status);
+    const paymentData = await gatewayRes.json();
+    const mpStatus = isPagarme ? mapChargeStatus(paymentData.status) : mapPaymentStatus(paymentData.status);
 
     if (mpStatus === 'approved') {
       // Atualizar Supabase
