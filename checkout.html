@@ -1208,7 +1208,7 @@
     const price = parseFloat(urlParams.get('price') || '8.00');
     const light = urlParams.get('light') || 'warm';
     const productType = urlParams.get('product') || 'solar';
-    const productNameMap = { solar: 'Luminária Solar Solare', led: 'Luminária LED Sem Fio Solare', 'lampada-led': 'Lâmpada LED Solar Max', jardim: 'Luminária Solar Externa de Jardim', promoupse: 'Luminária Solar Solare', refletor: 'Refletor Solar com Sensor de Presença' };
+    const productNameMap = { solar: 'Luminária Solar Solare', led: 'Luminária LED Sem Fio Solare', 'lampada-led': 'Lâmpada LED Solar Max', jardim: 'Luminária Solar Externa de Jardim', promoupse: 'Luminária Solar Solare', refletor: 'Refletor Solar com Sensor de Presença', selante: 'Selante Veda Espaço' };
     const productName = productNameMap[productType] || 'Luminária Solar Solare';
     let selectedShippingPrice = 0;
     let selectedShippingName = 'Envio Regular (Grátis)';
@@ -1218,6 +1218,8 @@
         ? { name: 'Leve +3 Luminárias LED', desc: 'Leve mais 3 unidades com desconto exclusivo', price: 59.90, units: 3 }
         : productType === 'refletor'
         ? { name: 'Leve +1 Refletor Solar', desc: 'Leve mais 1 unidade com desconto exclusivo', price: 29.90, units: 1 }
+        : productType === 'selante'
+        ? { name: 'Leve +1 Selante Veda Espaço', desc: 'Leve mais 1 unidade com desconto exclusivo', price: 29.90, units: 1 }
         : { name: 'Leve +1 Luminária Solar', desc: 'Leve mais 1 unidade com desconto exclusivo', price: 29.90, units: 1 };
     // Atualiza o HTML do bump conforme o produto
     (function() {
@@ -1319,6 +1321,9 @@
     } else if (productType === 'refletor') {
         document.getElementById('sum-img').src = 'refletor-solar.jpg';
         document.getElementById('sum-title').textContent = 'Refletor Solar com Sensor de Presença';
+    } else if (productType === 'selante') {
+        document.getElementById('sum-img').src = 'selante-inv-1.jpg';
+        document.getElementById('sum-title').textContent = 'Selante Veda Espaço';
     } else {
         document.getElementById('sum-img').src = light === 'warm' ? 'luminaria-warm.jpg' : 'luminaria-white.jpg';
     }
@@ -1617,21 +1622,54 @@
         this.value = this.value.replace(/\D/g, '').slice(0, 4);
     });
 
-    // ── CARD PAYMENT (Mercado Pago) ───────────────────
+    // ── CARD PAYMENT (Mercado Pago ou Pagar.me/Stone, conforme a chave
+    // ACTIVE_PAYMENT_GATEWAY configurada no servidor) ───────────────────
+    let _gatewayConfig = null;
+    async function getGatewayConfig() {
+        if (_gatewayConfig) return _gatewayConfig;
+        const res = await fetch('/api/payment-gateway-config');
+        _gatewayConfig = await res.json();
+        return _gatewayConfig;
+    }
+
     let _mpInstance = null;
-    async function getMpInstance() {
+    async function getMpInstance(publicKey) {
         if (_mpInstance) return _mpInstance;
-        const pkRes = await fetch('/api/mp-public-key');
-        const { public_key } = await pkRes.json();
-        if (!public_key) throw new Error('Chave pública MP indisponível');
-        _mpInstance = new MercadoPago(public_key, { locale: 'pt-BR' });
+        if (!publicKey) throw new Error('Chave pública MP indisponível');
+        _mpInstance = new MercadoPago(publicKey, { locale: 'pt-BR' });
         return _mpInstance;
     }
 
-    // Tokeniza o cartão via SDK do Mercado Pago — o dado sensível do cartão
-    // nunca toca o nosso servidor.
+    // Tokeniza o cartão — pelo SDK do Mercado Pago, ou direto na API da
+    // Pagar.me/Stone (POST /tokens com a chave pública). Nos dois casos o
+    // dado sensível do cartão nunca toca o nosso servidor.
     async function createCardToken(cardFields) {
-        const mp = await getMpInstance();
+        const { gateway, mp_public_key, pagarme_public_key } = await getGatewayConfig();
+
+        if (gateway === 'pagarme') {
+            const res = await fetch(`https://api.pagar.me/core/v5/tokens?appId=${encodeURIComponent(pagarme_public_key)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    type: 'card',
+                    card: {
+                        number:      cardFields.cardNumber,
+                        holder_name: cardFields.cardholderName,
+                        exp_month:   parseInt(cardFields.cardExpirationMonth, 10),
+                        exp_year:    parseInt(cardFields.cardExpirationYear, 10),
+                        cvv:         cardFields.securityCode,
+                    },
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                const cause = data?.message || data?.errors?.[Object.keys(data.errors || {})[0]]?.[0] || 'Dados do cartão inválidos.';
+                return { error: cause };
+            }
+            return { id: data.id };
+        }
+
+        const mp = await getMpInstance(mp_public_key);
         const tokenResult = await mp.createCardToken(cardFields);
         if (!tokenResult?.id) {
             const cause = tokenResult?.cause?.[0]?.description || 'Dados do cartão inválidos.';
@@ -1640,11 +1678,14 @@
         return { id: tokenResult.id };
     }
 
-    // Detecta a bandeira do cartão pelo BIN (6 primeiros dígitos) — o
-    // Mercado Pago exige o payment_method_id (visa/master/etc) junto do token.
+    // Detecta a bandeira do cartão pelo BIN (6 primeiros dígitos) — só o
+    // Mercado Pago exige o payment_method_id (visa/master/etc) junto do
+    // token; a Pagar.me detecta a bandeira sozinha a partir do número.
     async function detectCardPaymentMethodId(number) {
         try {
-            const mp = await getMpInstance();
+            const { gateway, mp_public_key } = await getGatewayConfig();
+            if (gateway === 'pagarme') return null;
+            const mp = await getMpInstance(mp_public_key);
             const bin = number.slice(0, 6);
             const pmData = await mp.getPaymentMethods({ bin });
             if (pmData?.results?.[0]?.id) return pmData.results[0].id;
@@ -1703,7 +1744,7 @@
         try {
             const cardPaymentMethodId = await detectCardPaymentMethodId(number);
 
-            // Tokenizar cartão via SDK do Mercado Pago
+            // Tokenizar cartão (Mercado Pago ou Pagar.me, conforme o gateway ativo)
             const cardFields = {
                 cardNumber:           number,
                 cardholderName:       holder.toUpperCase(),
@@ -1839,7 +1880,7 @@
                 const reminderParam    = result.pix_reminder_id    ? `&reminder_id=${encodeURIComponent(result.pix_reminder_id)}`       : '';
                 const reminder2hParam  = result.pix_reminder_2h_id ? `&reminder_2h_id=${encodeURIComponent(result.pix_reminder_2h_id)}` : '';
                 const reminder4hParam  = result.pix_reminder_4h_id ? `&reminder_4h_id=${encodeURIComponent(result.pix_reminder_4h_id)}` : '';
-                window.location.href = `/obrigado.html?status=pending&type=pix&id=${result.id}&total=${pixTotal}&qr_code=${encodeURIComponent(result.qr_code)}&qr_code_base64=${encodeURIComponent(result.qr_code_base64 || '')}${reminderParam}${reminder2hParam}${reminder4hParam}&orderId=${encodeURIComponent(result.orderId || '')}&product=${encodeURIComponent(productType)}`;
+                window.location.href = `/obrigado.html?status=pending&type=pix&id=${result.id}&total=${pixTotal}&qr_code=${encodeURIComponent(result.qr_code)}&qr_code_base64=${encodeURIComponent(result.qr_code_base64 || '')}&qr_code_url=${encodeURIComponent(result.qr_code_url || '')}${reminderParam}${reminder2hParam}${reminder4hParam}&orderId=${encodeURIComponent(result.orderId || '')}&product=${encodeURIComponent(productType)}`;
             } else {
                 const cause = result.error || 'Erro desconhecido';
                 console.error('Pix error:', result);

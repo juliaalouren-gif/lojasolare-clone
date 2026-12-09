@@ -50,18 +50,15 @@ export default async function handler(req, res) {
 
     for (const order of pendingOrders) {
       try {
-        // Pedidos novos têm payment_id numérico (Mercado Pago); pedidos
-        // antigos, ainda dentro da janela de 25h no dia da troca, podem ter
-        // vindo da Pagar.me/Stone (id com prefixo).
-        const isMp = /^\d+$/.test(String(order.mp_payment_id));
-        const chargeRes = isMp
-          ? await fetch(`${MP_BASE}/v1/payments/${order.mp_payment_id}`, { headers: mpAuthHeader() })
-          : await fetch(`${PAGARME_BASE}/charges/${order.mp_payment_id}`, { headers: pagarmeAuthHeader() });
+        const isPagarme = order.payment_gateway === 'pagarme';
+        const chargeRes = isPagarme
+          ? await fetch(`${PAGARME_BASE}/charges/${order.mp_payment_id}`, { headers: pagarmeAuthHeader() })
+          : await fetch(`${MP_BASE}/v1/payments/${order.mp_payment_id}`, { headers: mpAuthHeader() });
 
         if (!chargeRes.ok) continue;
 
         const chargeData = await chargeRes.json();
-        const newStatus = isMp ? mapPaymentStatus(chargeData.status) : mapChargeStatus(chargeData.status);
+        const newStatus = isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
 
         if (newStatus === 'approved') {
           // Atualiza Supabase

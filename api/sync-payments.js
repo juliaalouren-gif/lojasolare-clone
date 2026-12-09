@@ -31,7 +31,7 @@ export default async function handler(req, res) {
     // Busca todos os pedidos pendentes com payment ID
     const { data: pending, error } = await supabase
       .from('orders')
-      .select('id, mp_payment_id, payment_method, status')
+      .select('id, mp_payment_id, payment_method, payment_gateway, status')
       .eq('status', 'pending')
       .not('mp_payment_id', 'is', null);
 
@@ -45,7 +45,7 @@ export default async function handler(req, res) {
       let newStatus = null;
 
       try {
-        // PagBank orders/charges
+        // PagBank orders/charges — identificável sem ambiguidade pelo prefixo do id
         if (pid?.startsWith('ORDE_') || pid?.startsWith('CHAR_')) {
           const endpoint = pid.startsWith('ORDE_')
             ? `https://api.pagseguro.com/orders/${pid}`
@@ -58,7 +58,17 @@ export default async function handler(req, res) {
             const pbStatus = d.charges?.[0]?.status || d.qr_codes?.[0]?.status || d.status;
             newStatus = PB_STATUS_MAP[pbStatus] || null;
           }
-        } else if (/^\d+$/.test(String(pid))) {
+        } else if (order.payment_gateway === 'pagarme' || (!order.payment_gateway && !/^\d+$/.test(String(pid)))) {
+          // Pagar.me/Stone — coluna explícita nos pedidos novos; fallback por
+          // formato do id (ch_...) só pra pedidos bem antigos sem a coluna.
+          const r = await fetch(`${PAGARME_BASE}/charges/${pid}`, {
+            headers: pagarmeAuthHeader(),
+          });
+          if (r.ok) {
+            const d = await r.json();
+            newStatus = mapChargeStatus(d.status);
+          }
+        } else {
           // Mercado Pago (payment IDs são só dígitos)
           const r = await fetch(`${MP_BASE}/v1/payments/${pid}`, {
             headers: mpAuthHeader(),
@@ -66,15 +76,6 @@ export default async function handler(req, res) {
           if (r.ok) {
             const d = await r.json();
             newStatus = mapPaymentStatus(d.status);
-          }
-        } else {
-          // Pagar.me/Stone (charge IDs no formato ch_...) — pedidos antigos
-          const r = await fetch(`${PAGARME_BASE}/charges/${pid}`, {
-            headers: pagarmeAuthHeader(),
-          });
-          if (r.ok) {
-            const d = await r.json();
-            newStatus = mapChargeStatus(d.status);
           }
         }
 

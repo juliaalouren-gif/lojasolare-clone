@@ -171,7 +171,9 @@
     const type = params.get('type');
     const pixCode = params.get('qr_code');
     const pixQrBase64 = params.get('qr_code_base64');
-    const pixImg = pixQrBase64 ? ('data:image/png;base64,' + pixQrBase64) : '';
+    const pixQrUrl = params.get('qr_code_url');
+    // Mercado Pago manda a imagem em base64; Pagar.me manda uma URL hospedada.
+    const pixImg = pixQrBase64 ? ('data:image/png;base64,' + pixQrBase64) : (pixQrUrl || '');
     const paymentId = params.get('id');
     const reminderId   = params.get('reminder_id')    || '';
     const reminder2hId = params.get('reminder_2h_id') || '';
