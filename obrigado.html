@@ -140,11 +140,22 @@
         </div>
 
         <!-- MP Seal -->
-        <div class="mp-seal">
+        <div class="mp-seal" id="gateway-seal">
             <span>Pagamento processado por</span>
             <img src="https://img.icons8.com/color/96/000000/mercado-pago.png" alt="">
             <span class="mp-wordmark"><span>mercado</span><span>pago</span></span>
         </div>
+        <script>
+            // Cobranças da Pagar.me/Stone têm ID "ch_..."; as do Mercado Pago são numéricas.
+            (function () {
+                var id = new URLSearchParams(window.location.search).get('id') || '';
+                if (/^(ch|or)_/.test(id)) {
+                    document.getElementById('gateway-seal').innerHTML =
+                        '<span>Pagamento processado por</span>' +
+                        '<img src="/stone-logo.png" alt="Stone" style="height:22px;width:auto">';
+                }
+            })();
+        </script>
 
         <!-- Expired Message -->
         <div class="pix-expired-msg" id="pix-expired-msg">
