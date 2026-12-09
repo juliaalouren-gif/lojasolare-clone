@@ -131,20 +131,41 @@ export default async function handler(req, res) {
         metadata: { internal_order_id: internalOrderId },
       };
 
+      // IP do comprador e endereço de entrega: dados que a análise de risco
+      // da Stone usa para confiar na compra (o Mercado Pago já recebia).
+      const clientIp = getClientIp(req);
+      if (clientIp) orderBody.ip = clientIp;
+      const pagarmeAddress = orderBody.customer.address;
+      if (pagarmeAddress) {
+        orderBody.shipping = {
+          amount: 0, // o frete já está somado no valor do item
+          description: shippingMethod || 'Entrega',
+          recipient_name: customerName,
+          recipient_phone: String(customerPhone || '').replace(/\D/g, ''),
+          address: pagarmeAddress,
+        };
+      }
+
       if (isPix) {
         orderBody.payments = [{
           payment_method: 'pix',
-          pix: { expires_in: 1800 }, // 30 minutos, igual ao Mercado Pago
-        }];
-      } else {
-        orderBody.payments = [{
-          payment_method: 'credit_card',
-          credit_card: {
-            installments: parseInt(installments) || 1,
-            statement_descriptor: 'SOLARE',
-            card_token: cardToken,
+          pix: {
+            expires_in: 1800, // 30 minutos, igual ao Mercado Pago
+            // Aparece no app do banco do cliente na hora de pagar.
+            additional_information: [
+              { name: 'Loja', value: 'Solare - solarelojas.com.br' },
+              { name: 'Pedido', value: internalOrderId.slice(0, 8).toUpperCase() },
+            ],
           },
         }];
+      } else {
+        const creditCard = {
+          installments: parseInt(installments) || 1,
+          statement_descriptor: 'SOLARE',
+          card_token: cardToken,
+        };
+        if (pagarmeAddress) creditCard.card = { billing_address: pagarmeAddress };
+        orderBody.payments = [{ payment_method: 'credit_card', credit_card: creditCard }];
       }
 
       __lap('antes do fetch Pagar.me');
