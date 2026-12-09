@@ -87,13 +87,18 @@ export default async function handler(req, res) {
             .eq('id', order.id)
             .single();
 
-          const { error: upErr } = await supabase
+          // Só altera se o pedido ainda estiver pendente: se o webhook ou a
+          // página de obrigado já mudaram o status, não reenvia notificações
+          // nem rebaixa um pedido já aprovado.
+          const { data: flipped, error: upErr } = await supabase
             .from('orders')
             .update({ status: newStatus })
-            .eq('id', order.id);
+            .eq('id', order.id)
+            .eq('status', 'pending')
+            .select('id');
 
           // Envia email de confirmação para pedidos aprovados
-          if (newStatus === 'approved' && fullOrder) {
+          if (newStatus === 'approved' && fullOrder && flipped?.length) {
             notifyPaymentApproved({
               customerName:   fullOrder.customer_name,
               customerEmail:  fullOrder.customer_email,

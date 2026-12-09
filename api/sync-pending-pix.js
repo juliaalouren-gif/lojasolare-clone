@@ -61,11 +61,15 @@ export default async function handler(req, res) {
         const newStatus = isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
 
         if (newStatus === 'approved') {
-          // Atualiza Supabase
-          await supabase
+          // Atualiza Supabase — se outro caminho (webhook, página de obrigado)
+          // já aprovou, não reenvia as notificações.
+          const { data: flipped } = await supabase
             .from('orders')
             .update({ status: 'approved' })
-            .eq('id', order.id);
+            .eq('id', order.id)
+            .neq('status', 'approved')
+            .select('id');
+          if (!flipped?.length) continue;
 
           // Envia email de confirmação
           await notifyPaymentApproved({

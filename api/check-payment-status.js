@@ -44,14 +44,17 @@ export default async function handler(req, res) {
     const mpStatus = isPagarme ? mapChargeStatus(paymentData.status) : mapPaymentStatus(paymentData.status);
 
     if (mpStatus === 'approved') {
-      // Atualizar Supabase
-      await supabase
+      // Atualizar Supabase — só quem efetivamente muda para "approved" envia
+      // as notificações (o webhook pode ter confirmado ao mesmo tempo).
+      const { data: flipped } = await supabase
         .from('orders')
         .update({ status: 'approved' })
-        .eq('mp_payment_id', String(payment_id));
+        .eq('mp_payment_id', String(payment_id))
+        .neq('status', 'approved')
+        .select('id');
 
       // Enviar email + notificações (só se ainda não estava aprovado)
-      if (order) {
+      if (order && flipped?.length) {
         const nameParts = (order.customer_name || '').trim().split(/\s+/);
         const addr = order.customer_address || {};
 

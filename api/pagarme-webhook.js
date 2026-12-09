@@ -56,10 +56,32 @@ export default async function handler(req, res) {
       return res.status(200).json({ updated: false, reason: 'already_approved' });
     }
 
-    const { error: updateError } = await supabase
-      .from('orders')
-      .update({ status: newStatus })
-      .eq('mp_payment_id', String(paymentId));
+    // Pagamento aprovado: só quem efetivamente muda o pedido para "approved"
+    // segue para as notificações. Avisos repetidos (dois webhooks no painel,
+    // reenvio da Stone, cartão já aprovado na hora da compra) param aqui,
+    // inclusive se chegarem ao mesmo tempo.
+    if (newStatus === 'approved') {
+      const { data: flipped, error: flipError } = await supabase
+        .from('orders')
+        .update({ status: 'approved' })
+        .eq('mp_payment_id', String(paymentId))
+        .neq('status', 'approved')
+        .select('id');
+      if (flipError) {
+        console.error('[Webhook] DB update error:', flipError);
+        return res.status(200).json({ status: 'db_error' });
+      }
+      if (!flipped?.length) {
+        return res.status(200).json({ updated: false, reason: 'already_approved' });
+      }
+    }
+
+    const { error: updateError } = newStatus === 'approved'
+      ? { error: null }
+      : await supabase
+          .from('orders')
+          .update({ status: newStatus })
+          .eq('mp_payment_id', String(paymentId));
 
     if (updateError) {
       console.error('[Webhook] DB update error:', updateError);
