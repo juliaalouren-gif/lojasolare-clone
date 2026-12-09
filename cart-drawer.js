@@ -19,6 +19,7 @@
     var BUMP_BY_PRODUCT = {
         led: { key: 'luminaria', name: 'Leve +3 Luminárias LED', desc: 'Leve mais 3 unidades com desconto exclusivo', price: 59.90 },
         refletor: { key: 'cart2', name: 'Leve +2 Refletores Solares', desc: 'Leve mais 2 unidades com desconto exclusivo', price: 49.90 },
+        selante: { key: 'cart2', name: 'Leve +2 Selantes Veda Espaço', desc: 'Leve mais 2 unidades com desconto exclusivo', price: 49.90 },
     };
     var DEFAULT_BUMP = { key: 'cart2', name: 'Leve +2 Luminárias Solares', desc: 'Leve mais 2 unidades com desconto exclusivo', price: 49.90 };
 
@@ -29,6 +30,7 @@
         'lampada-led': { name: 'Lâmpada LED Solar Max', img: 'lampada-led-solar-max.png' },
         jardim:     { name: 'Luminária Solar Externa de Jardim' },
         refletor:   { name: 'Refletor Solar com Sensor de Presença', img: 'refletor-solar.jpg' },
+        selante:    { name: 'Selante Veda Espaço', img: 'selante-inv-1.jpg' },
     };
 
     function getBump(productType) {
