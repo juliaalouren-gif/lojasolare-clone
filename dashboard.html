@@ -1047,7 +1047,7 @@
       // Soma a unidade extra do adicional — é a quantidade real que vai na
       // caixa, igual ao que a geração automática de etiqueta (packageForQuantity) usa.
       const qty  = (o.product_quantity || 0) + bumpUnits(addr);
-      const canAuto = [2, 4, 6, 8].includes(Number(qty));
+      const canAuto = Number.isInteger(Number(qty)) && Number(qty) >= 1 && Number(qty) <= 10;
       let actionCell;
       if (o.tracking_code) {
         const labelUrl = addr.superfreteLabelUrl;

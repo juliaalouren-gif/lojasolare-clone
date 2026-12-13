@@ -63,7 +63,7 @@ export default async function handler(req, res) {
     const pkg = packageForQuantity(totalQty);
     if (!pkg) {
       return res.status(400).json({
-        error: `Sem medida de caixa cadastrada para ${totalQty} unidades (só 2, 4, 6 ou 8). Gere essa etiqueta manualmente.`,
+        error: `Sem medida de caixa cadastrada para ${totalQty} unidades (a geração automática vai de 1 a 10). Gere essa etiqueta manualmente.`,
       });
     }
 
