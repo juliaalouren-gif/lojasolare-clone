@@ -2,8 +2,18 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Dashboard — Loja Solare</title>
+<!-- App instalável no celular (PWA) — só o dashboard -->
+<link rel="manifest" href="/dashboard.webmanifest">
+<meta name="theme-color" content="#1a3c34">
+<link rel="icon" type="image/png" sizes="192x192" href="/dashboard-icon-192.png">
+<link rel="apple-touch-icon" href="/dashboard-apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Solare Painel">
+<meta name="robots" content="noindex, nofollow">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -249,6 +259,100 @@
     .filters { flex-direction: column; }
     .filter-group input, .filter-group select { min-width: unset; width: 100%; }
   }
+
+  /* ── Botão "Instalar app" (aparece só quando o navegador permite) ── */
+  .install-btn {
+    display: none; font-size: 13px; font-weight: 700; color: #1a3c34; background: #facc15;
+    border: none; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  }
+
+  /* ── Celular ── */
+  @media (max-width: 760px) {
+    /* Área segura do iPhone (notch) quando aberto como app */
+    .topbar {
+      height: calc(56px + env(safe-area-inset-top));
+      padding: env(safe-area-inset-top) 14px 0;
+    }
+    .topbar-brand { font-size: 15px; gap: 8px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
+    .install-btn { padding: 7px 10px; font-size: 12px; white-space: nowrap; }
+    .topbar-right { gap: 8px; }
+    .updated-at { display: none; }
+    .live-badge { padding: 6px; }
+    .logout-btn { padding: 6px 12px; }
+
+    .main { padding: 12px 12px calc(24px + env(safe-area-inset-bottom)); }
+
+    /* Abas fixas logo abaixo do topo, roláveis na horizontal */
+    .tabs-switch {
+      position: sticky; top: calc(56px + env(safe-area-inset-top)); z-index: 9; background: var(--bg);
+      margin: -12px -12px 14px !important; padding: 10px 12px;
+      overflow-x: auto; -webkit-overflow-scrolling: touch;
+    }
+    .tabs-switch button { flex: 1 0 auto; padding: 10px 14px !important; font-size: 13px !important; white-space: nowrap; }
+
+    /* Indicadores em 2 colunas */
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi { padding: 14px 12px; }
+    .kpi:hover { transform: none; }
+    .kpi-icon { font-size: 18px; margin-bottom: 6px; }
+    .kpi-label { font-size: 10px; letter-spacing: .3px; margin-bottom: 6px; }
+    .kpi-value { font-size: 20px; }
+    .kpi-sub { font-size: 11px; }
+
+    /* Filtros empilhados, botões largos e fáceis de tocar */
+    .filters { flex-direction: column; align-items: stretch; padding: 14px; gap: 10px; }
+    .filter-group { min-width: 0 !important; }
+    .filter-group input, .filter-group select { min-width: 0; width: 100%; font-size: 16px; } /* 16px evita zoom automático no iPhone */
+    .filters .filter-btn, .filters .filter-clear { width: 100%; padding: 12px; }
+
+    /* Caixa de saldo da SuperFrete */
+    #tab-etiquetas > div:first-child { flex-wrap: wrap; padding: 14px !important; }
+    #tab-etiquetas > div:first-child > div[style*="margin-left:auto"] { margin-left: 0 !important; width: 100%; }
+    #tab-etiquetas > div:first-child > button { width: 100%; padding: 12px; }
+
+    /* Tabelas viram cartões: cada linha é um cartão, cada coluna vira "rótulo: valor" */
+    .table-header { padding: 14px; flex-wrap: wrap; gap: 8px; }
+    .table-title { font-size: 14px; }
+    .table-scroll { overflow-x: visible; }
+    .table-scroll table, .table-scroll tbody, .table-scroll tr, .table-scroll td { display: block; width: 100%; }
+    .table-scroll thead { display: none; }
+    .table-scroll tbody { padding: 10px; }
+    .table-scroll tbody tr {
+      background: var(--surface); border: 1px solid var(--border) !important; border-radius: 12px;
+      margin-bottom: 10px; padding: 6px 12px; box-shadow: 0 1px 2px rgba(0,0,0,.04);
+    }
+    .table-scroll tbody tr:hover { background: var(--surface); }
+    /* Rótulo numa coluna fixa à esquerda; o conteúdo da célula fica à direita,
+       empilhado normalmente (nome, e-mail, CPF um embaixo do outro). */
+    .table-scroll td {
+      position: relative; padding: 8px 0 8px 36%; min-height: 34px;
+      border-bottom: 1px dashed var(--border); text-align: left !important;
+      min-width: 0 !important; overflow-wrap: anywhere;
+    }
+    .table-scroll td:last-child { border-bottom: none; }
+    .table-scroll td.nowrap { white-space: normal; }
+    .table-scroll td::before {
+      content: attr(data-label); position: absolute; left: 0; top: 10px; width: 33%;
+      font-size: 10px; font-weight: 700; color: var(--muted); text-align: left;
+      text-transform: uppercase; letter-spacing: .2px; line-height: 1.3;
+      overflow-wrap: normal; word-break: normal;
+    }
+    .table-scroll td:not([data-label]), .table-scroll td[data-label=""] { padding-left: 0; }
+    .table-scroll td:not([data-label])::before, .table-scroll td[data-label=""]::before { display: none; }
+    .table-scroll td > * { max-width: 100%; }
+    .table-scroll td button, .table-scroll td a.btn { max-width: 100%; }
+    .table-scroll td input[type="checkbox"] { width: 22px; height: 22px; }
+    .table-scroll .loading-row { border: none !important; box-shadow: none; background: transparent; }
+    .table-scroll .loading-row td { display: block; text-align: center; padding: 32px 8px; border: none; }
+
+    .pagination { flex-direction: column; gap: 10px; padding: 14px; }
+    .pagination-btns { flex-wrap: wrap; justify-content: center; }
+    .page-btn { padding: 9px 14px; }
+
+    /* Login */
+    .login-box { margin: 16px; padding: 40px 24px; }
+    .login-box input { font-size: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -273,6 +377,7 @@
       Solare — Dashboard
     </div>
     <div class="topbar-right">
+      <button class="install-btn" id="install-btn" onclick="installApp()">📲 Instalar app</button>
       <div class="live-badge">
         <span class="dot"></span>
         <span class="updated-at" id="updated-at">ao vivo</span>
@@ -539,6 +644,9 @@
     if (!pwd) return;
     password = pwd;
     sessionStorage.setItem('dash_pwd', pwd);
+    // Lembra neste aparelho, pra não pedir a senha toda vez que abrir o app.
+    // "Sair" apaga.
+    try { localStorage.setItem('dash_pwd', pwd); } catch (_) {}
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').style.display = 'block';
     loadData(true);
@@ -547,6 +655,7 @@
 
   function doLogout() {
     sessionStorage.removeItem('dash_pwd');
+    try { localStorage.removeItem('dash_pwd'); } catch (_) {}
     clearInterval(pollInterval);
     location.reload();
   }
@@ -555,7 +664,8 @@
     if (e.key === 'Enter') doLogin();
   });
 
-  const saved = sessionStorage.getItem('dash_pwd');
+  let saved = sessionStorage.getItem('dash_pwd');
+  try { saved = saved || localStorage.getItem('dash_pwd'); } catch (_) {}
   if (saved) {
     password = saved;
     document.getElementById('login-screen').style.display = 'none';
@@ -611,6 +721,7 @@
 
       if (res.status === 401) {
         sessionStorage.removeItem('dash_pwd');
+        try { localStorage.removeItem('dash_pwd'); } catch (_) {}
         clearInterval(pollInterval);
         document.getElementById('login-err').textContent = 'Senha incorreta.';
         document.getElementById('app').style.display = 'none';
@@ -1316,6 +1427,50 @@
         <td>${conv ? `<span class="badge badge-green">✅ ${fmt(conv.total_price)}</span>` : noBadge}</td>
       </tr>`;
     }).join('');
+  }
+
+  // ── Celular: tabelas em formato de cartão ─────────────────────
+  // Copia o nome de cada coluna (cabeçalho) pra cada célula, em data-label —
+  // o CSS de celular usa isso pra mostrar "Cliente: Fulano" em cada cartão.
+  // Roda sozinho sempre que uma tabela é preenchida ou atualizada.
+  (function () {
+    function labelTable(table) {
+      const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+      table.querySelectorAll('tbody tr').forEach(tr => {
+        if (tr.classList.contains('loading-row')) return;
+        [...tr.children].forEach((td, i) => {
+          if (td.tagName === 'TD' && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i] || '');
+        });
+      });
+    }
+    document.querySelectorAll('.table-scroll table').forEach(table => {
+      labelTable(table);
+      const tbody = table.querySelector('tbody');
+      if (tbody) new MutationObserver(() => labelTable(table)).observe(tbody, { childList: true, subtree: true });
+    });
+  })();
+
+  // ── App instalável (PWA) ─────────────────────────────────────
+  // O service worker só controla /dashboard — nunca as páginas da loja.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/dashboard-sw.js', { scope: '/dashboard' }).catch(() => {});
+  }
+  let _installPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    _installPrompt = e;
+    document.getElementById('install-btn').style.display = 'inline-block';
+  });
+  window.addEventListener('appinstalled', () => {
+    _installPrompt = null;
+    document.getElementById('install-btn').style.display = 'none';
+  });
+  async function installApp() {
+    if (!_installPrompt) return;
+    _installPrompt.prompt();
+    await _installPrompt.userChoice.catch(() => {});
+    _installPrompt = null;
+    document.getElementById('install-btn').style.display = 'none';
   }
 </script>
 </body>
