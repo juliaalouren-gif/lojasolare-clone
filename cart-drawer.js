@@ -211,6 +211,10 @@
 
     function $(id) { return document.getElementById(id); }
 
+    function extraOffers() {
+        return Array.isArray(window.SC_EXTRA_OFFERS) ? window.SC_EXTRA_OFFERS : [];
+    }
+
     function build() {
         if (built) return;
         built = true;
@@ -228,6 +232,27 @@
             state.selected = !state.selected;
             render();
         });
+        // Ofertas extras opcionais: só existem se a página definir
+        // window.SC_EXTRA_OFFERS (hoje só a premiummm.html). Sem isso, o
+        // carrinho fica exatamente como sempre foi.
+        extraOffers().forEach(function (o) {
+            var el = document.createElement('div');
+            el.className = 'sc-offer';
+            el.id = 'sc-extra-' + o.key;
+            el.style.marginTop = '10px';
+            el.innerHTML = '<div class="sc-check">✓</div>' +
+                '<img class="sc-offer-img" src="' + o.img + '" alt="">' +
+                '<div class="sc-offer-body">' + (o.badge ? '<span class="sc-badge">' + o.badge + '</span>' : '') +
+                '<div class="sc-offer-name"></div><div class="sc-offer-desc"></div></div>' +
+                '<div class="sc-offer-price">+ ' + fmt(o.price) + '</div>';
+            el.querySelector('.sc-offer-name').textContent = o.name;
+            el.querySelector('.sc-offer-desc').textContent = o.desc;
+            el.addEventListener('click', function () {
+                state.extra[o.key] = !state.extra[o.key];
+                render();
+            });
+            $('sc-offer').parentNode.appendChild(el);
+        });
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && $('sc-cart').classList.contains('open')) close();
         });
@@ -236,6 +261,12 @@
     function render() {
         var bump = state.bump;
         var extras = state.selected ? bump.price : 0;
+        extraOffers().forEach(function (o) {
+            var on = !!state.extra[o.key];
+            if (on) extras += o.price;
+            var el = $('sc-extra-' + o.key);
+            if (el) el.classList.toggle('selected', on);
+        });
         $('sc-offer').classList.toggle('selected', state.selected);
         $('sc-total').textContent = fmt(state.price + extras);
         // Mesma fórmula do checkout.html (updateTotalDisplay): 5% sobre o
@@ -253,7 +284,9 @@
         var params = new URLSearchParams(state.params);
         // Chave do bump já validada no servidor (api/process-payment.js
         // BUMP_PRICES_SERVER) — "luminaria" no LED, "cart2" nos demais.
-        if (state.selected) params.set('bumps', state.bump.key);
+        var keys = state.selected ? [state.bump.key] : [];
+        extraOffers().forEach(function (o) { if (state.extra[o.key]) keys.push(o.key); });
+        if (keys.length) params.set('bumps', keys.join(','));
         window.location.href = 'checkout.html?' + params.toString();
     }
 
@@ -278,7 +311,7 @@
         var img = productImg(product, light);
 
         // Reabrir o carrinho mantém o adicional já marcado
-        state = { params: params.toString(), price: price, bump: bump, selected: state ? state.selected : false };
+        state = { params: params.toString(), price: price, bump: bump, selected: state ? state.selected : false, extra: state ? state.extra : {} };
 
         $('sc-item-img').src = img;
         $('sc-item-img').alt = name;

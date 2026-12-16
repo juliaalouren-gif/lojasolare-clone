@@ -59,6 +59,10 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Este pedido já tem etiqueta gerada na SuperFrete.' });
     }
 
+    if (order.customer_address?.orderBumps?.refletor4) {
+      return res.status(400).json({ error: 'Este pedido tem o Kit 4 Refletores junto — a caixa é diferente. Gere essa etiqueta manualmente.' });
+    }
+
     const totalQty = order.product_quantity + bumpUnits(order);
     const pkg = packageForQuantity(totalQty);
     if (!pkg) {

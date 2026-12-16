@@ -783,6 +783,14 @@
     return units;
   }
 
+  // Kit de 4 refletores (oferta do carrinho da premiummm.html): vai junto na
+  // caixa, então a etiqueta desse pedido é feita manualmente.
+  function hasRefletor4(addr) {
+    if (!addr) return false;
+    const a = typeof addr === 'string' ? JSON.parse(addr) : addr;
+    return !!(a.orderBumps && a.orderBumps.refletor4);
+  }
+
   function renderKpis(s, hasFilters) {
     const periodoLabel = s.periodo_label || 'Hoje';
 
@@ -883,6 +891,7 @@
       const qtyCell = !o.product_quantity ? '—'
         : extra ? `${o.product_quantity + extra} <span style="font-weight:400;font-size:10px;color:#16a34a;display:block">(${o.product_quantity}+${extra} oferta)</span>`
         : o.product_quantity;
+      const refl = hasRefletor4(o.customer_address) ? '<span style="font-weight:700;font-size:10px;color:#d97706;display:block">+ Kit 4 Refletores</span>' : '';
       return `
       <tr>
         <td class="nowrap">${fmtDate(o.created_at)}</td>
@@ -894,7 +903,7 @@
         <td class="nowrap">${esc(o.customer_phone || '—')}</td>
         <td style="font-size:12px;line-height:1.6">${fmtAddress(o.customer_address)}</td>
         <td style="font-size:12px;font-weight:600">${esc(productLabel(o.customer_address))}</td>
-        <td style="text-align:center;font-weight:700">${qtyCell}</td>
+        <td style="text-align:center;font-weight:700">${qtyCell}${refl}</td>
         <td style="font-size:12px">${esc(o.product_light_color || '—')}</td>
         <td class="nowrap price">${fmt(o.total_price)}</td>
         <td class="nowrap" style="font-size:12px">${o.shipping_method ? esc(o.shipping_method) + (o.shipping_price ? '<br>' + fmt(o.shipping_price) : '') : '—'}</td>
@@ -1169,6 +1178,8 @@
             <span style="font-size:11px;color:#16a34a;font-weight:500">✅ Gerada</span> ${carrierBadge(addr.superfreteCarrier)}
             ${labelUrl ? `<br><a href="${esc(labelUrl)}" target="_blank" style="font-size:12px;color:#1a3c34;font-weight:700;text-decoration:underline">🖨️ Abrir / Imprimir etiqueta</a>` : ''}
           </div>`;
+      } else if (hasRefletor4(addr)) {
+        actionCell = `<span style="font-size:12px;color:var(--yellow);font-weight:600">⚠️ ${qty} un. + Kit 4 Refletores — gerar manualmente</span>`;
       } else if (!canAuto) {
         actionCell = `<span style="font-size:12px;color:var(--yellow);font-weight:600">⚠️ ${qty} un. — gerar manualmente</span>`;
       } else {
