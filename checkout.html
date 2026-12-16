@@ -1236,8 +1236,8 @@
     const CART2_PRICE = 49.90;
     const CART2_UNITS = 2;
     // refletor4: kit de 4 refletores, oferta do carrinho só da premiummm.html
-    const BUMP_PRICES = { luminaria: BUMP_CONFIG.price, cart2: CART2_PRICE, envio: 9.90, refletor4: 127.90 };
-    let selectedBumps  = { luminaria: false, cart2: false, envio: false, refletor4: false };
+    const BUMP_PRICES = { luminaria: BUMP_CONFIG.price, cart2: CART2_PRICE, envio: 9.90, refletor4: 127.90, ultra2: 74.90 };
+    let selectedBumps  = { luminaria: false, cart2: false, envio: false, refletor4: false, ultra2: false };
 
     function getBumpTotal() {
         return Object.entries(selectedBumps)
@@ -1280,7 +1280,7 @@
         const displayQty = qty + getBumpUnits();
 
         // Variant label
-        document.getElementById('sum-variant').textContent = `${displayQty} unid. — ${light === 'warm' ? 'Luz Quente' : 'Luz Branca'}` + (selectedBumps.refletor4 ? ' + Kit 4 Refletores Solares' : '');
+        document.getElementById('sum-variant').textContent = `${displayQty} unid. — ${light === 'warm' ? 'Luz Quente' : 'Luz Branca'}` + (selectedBumps.refletor4 ? ' + Kit 4 Refletores Solares' : '') + (selectedBumps.ultra2 ? ' + Kit 2 Luminárias Ultra' : '');
 
         // Sidebar summary
         document.getElementById('sum-subtotal').textContent = fmt(sub);

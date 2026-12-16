@@ -55,7 +55,7 @@ export default async function handler(req, res) {
     // independente do order bump "luminaria" do checkout — os dois podem
     // ser somados na mesma compra.
     const luminariaPrice = productType === 'led' ? 59.90 : 29.90;
-    const BUMP_PRICES_SERVER = { luminaria: luminariaPrice, cart2: 49.90, envio: 9.90, garantia: 5.90, refletor4: 127.90 };
+    const BUMP_PRICES_SERVER = { luminaria: luminariaPrice, cart2: 49.90, envio: 9.90, garantia: 5.90, refletor4: 127.90, ultra2: 74.90 };
     const serverBumpTotal = (bumps) => {
       if (!bumps || typeof bumps !== 'object') return 0;
       return Object.entries(BUMP_PRICES_SERVER)
