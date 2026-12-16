@@ -765,6 +765,9 @@
         .bump-name { font-size: 13px; font-weight: 700; color: var(--text); line-height: 1.3; }
         .bump-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
         .bump-price { font-size: 13px; font-weight: 700; color: var(--accent-dark); white-space: nowrap; flex-shrink: 0; }
+        /* Imagem/ícone dos order bumps — só usado na premiummm (?lp=premiummm) */
+        .bump-thumb { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; flex-shrink: 0; border: 1px solid var(--border); }
+        .bump-icon { width: 46px; height: 46px; border-radius: 8px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; }
 
         /* ── STEP HEADER ICON ── */
         .step-header-icon {
@@ -1229,6 +1232,36 @@
         el.querySelector('.bump-desc').textContent = BUMP_CONFIG.desc;
         el.querySelector('.bump-price').textContent = '+ R$ ' + BUMP_CONFIG.price.toFixed(2).replace('.', ',');
     })();
+    // Order bumps extras com imagem — SÓ para quem veio da premiummm.html
+    // (parâmetro lp=premiummm). Nas outras páginas o checkout fica igual.
+    if (urlParams.get('lp') === 'premiummm') (function () {
+        const wrap = document.getElementById('order-bumps');
+        if (!wrap) return;
+        function icon(cls, bg, color) {
+            return '<div class="bump-icon" style="background:' + bg + ';color:' + color + '"><i class="fas ' + cls + '"></i></div>';
+        }
+        function addThumb(id, html) {
+            const el = document.getElementById(id);
+            if (el) el.querySelector('.bump-check').insertAdjacentHTML('afterend', html);
+        }
+        addThumb('bump-luminaria', '<img class="bump-thumb" src="' + (light === 'white' ? 'luminaria-white.jpg' : 'luminaria-warm.jpg') + '" alt="">');
+        addThumb('bump-envio', icon('fa-truck-fast', '#fef3c7', '#d97706'));
+        [
+            { key: 'fita', badge: 'ESSENCIAL', name: 'Fita Dupla Face + Pregos Personalizados', desc: 'Leve fita dupla face + pregos personalizados para sua luminária solar', price: 12.90, ico: icon('fa-tape', '#e0f2fe', '#0284c7') },
+            { key: 'pulafila', badge: 'PULA FILA', name: 'Pula Fila', desc: 'Receba atendimento priorizado e humanizado até chegar seu pedido', price: 7.40, ico: icon('fa-headset', '#ede9fe', '#7c3aed') },
+            { key: 'guia', badge: 'ECONOMIA', name: 'Guia: Reduza 40% do Consumo de Energia', desc: 'Reduza 40% do consumo de energia na sua casa usando luz solar', price: 29.90, ico: icon('fa-bolt', '#dcfce7', '#16a34a') },
+        ].forEach(function (b) {
+            const div = document.createElement('div');
+            div.className = 'order-bump';
+            div.id = 'bump-' + b.key;
+            div.onclick = function () { toggleBump(b.key); };
+            div.innerHTML = '<div class="bump-check"><i class="fas fa-check"></i></div>' + b.ico +
+                '<div class="bump-content"><span class="bump-badge">' + b.badge + '</span>' +
+                '<div class="bump-name">' + b.name + '</div><div class="bump-desc">' + b.desc + '</div></div>' +
+                '<div class="bump-price">+ R$ ' + b.price.toFixed(2).replace('.', ',') + '</div>';
+            wrap.appendChild(div);
+        });
+    })();
     // "cart2" é a oferta do carrinho (cart-drawer.js) — +2 unidades por
     // R$49,90 — independente do order bump acima (+1/R$29,90 ou, no LED,
     // +3/R$59,90). Os dois podem ser somados: cliente pode ter marcado o
@@ -1236,8 +1269,8 @@
     const CART2_PRICE = 49.90;
     const CART2_UNITS = 2;
     // refletor4: kit de 4 refletores, oferta do carrinho só da premiummm.html
-    const BUMP_PRICES = { luminaria: BUMP_CONFIG.price, cart2: CART2_PRICE, envio: 9.90, refletor4: 127.90, ultra2: 74.90 };
-    let selectedBumps  = { luminaria: false, cart2: false, envio: false, refletor4: false, ultra2: false };
+    const BUMP_PRICES = { luminaria: BUMP_CONFIG.price, cart2: CART2_PRICE, envio: 9.90, refletor4: 127.90, ultra2: 74.90, fita: 12.90, pulafila: 7.40, guia: 29.90 };
+    let selectedBumps  = { luminaria: false, cart2: false, envio: false, refletor4: false, ultra2: false, fita: false, pulafila: false, guia: false };
 
     function getBumpTotal() {
         return Object.entries(selectedBumps)

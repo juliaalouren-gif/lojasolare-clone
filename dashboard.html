@@ -793,7 +793,7 @@
   function extrasLabel(addr) {
     const a = typeof addr === 'string' ? JSON.parse(addr) : (addr || {});
     const b = a.orderBumps || {};
-    return [b.refletor4 && 'Kit 4 Refletores', b.ultra2 && 'Kit 2 Ultra'].filter(Boolean).join(' + ');
+    return [b.refletor4 && 'Kit 4 Refletores', b.ultra2 && 'Kit 2 Ultra', b.fita && 'Fita + Pregos', b.pulafila && 'Pula Fila', b.guia && 'Guia Energia'].filter(Boolean).join(' + ');
   }
 
   function renderKpis(s, hasFilters) {
@@ -896,7 +896,7 @@
       const qtyCell = !o.product_quantity ? '—'
         : extra ? `${o.product_quantity + extra} <span style="font-weight:400;font-size:10px;color:#16a34a;display:block">(${o.product_quantity}+${extra} oferta)</span>`
         : o.product_quantity;
-      const refl = hasRefletor4(o.customer_address) ? `<span style="font-weight:700;font-size:10px;color:#d97706;display:block">+ ${extrasLabel(o.customer_address)}</span>` : '';
+      const refl = extrasLabel(o.customer_address) ? `<span style="font-weight:700;font-size:10px;color:#d97706;display:block">+ ${extrasLabel(o.customer_address)}</span>` : '';
       return `
       <tr>
         <td class="nowrap">${fmtDate(o.created_at)}</td>
