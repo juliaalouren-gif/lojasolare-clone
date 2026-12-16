@@ -153,6 +153,50 @@
         #sc-cart .sc-buy { padding: 12px; margin-top: 6px; }
         #sc-cart .sc-secure { margin-top: 4px; font-size: 11px; }
         #sc-cart .sc-item img { width: 56px; height: 56px; }
+    }
+
+    /* Modo compacto: só quando a página tem ofertas extras
+       (window.SC_EXTRA_OFFERS). Deixa todas as ofertas visíveis sem rolar. */
+    #sc-cart.sc-multi { top: 2svh; height: 96svh; width: 96vw; }
+    #sc-cart.sc-multi .sc-item { gap: 10px; }
+    #sc-cart.sc-multi .sc-item-variant { font-size: 11px; margin-top: 1px; }
+    #sc-cart.sc-multi .sc-old { font-size: 11px; }
+    #sc-cart.sc-multi .sc-now { font-size: 15px; }
+    #sc-cart.sc-multi .sc-offer { position: relative; }
+    #sc-cart.sc-multi .sc-offer .sc-badge { position: absolute; top: -7px; left: 36px; margin: 0; }
+    #sc-cart.sc-multi .sc-head { padding: 8px 14px; }
+    #sc-cart.sc-multi .sc-head h2 { font-size: 15px; }
+    #sc-cart.sc-multi .sc-close { width: 30px; height: 30px; font-size: 19px; }
+    #sc-cart.sc-multi .sc-body { padding: 8px 10px; }
+    #sc-cart.sc-multi .sc-card { padding: 10px; margin-bottom: 8px; }
+    #sc-cart.sc-multi .sc-item img { width: 46px; height: 46px; }
+    #sc-cart.sc-multi .sc-item-name { font-size: 13px; }
+    #sc-cart.sc-multi .sc-title { font-size: 13px; margin-bottom: 6px; }
+    #sc-cart.sc-multi .sc-promo { padding: 4px 8px; font-size: 11px; margin-bottom: 6px; }
+    #sc-cart.sc-multi .sc-offer {
+        display: grid; grid-template-columns: 20px 40px minmax(0, 1fr) auto;
+        column-gap: 8px; row-gap: 0; padding: 7px 8px; margin-top: 9px !important;
+    }
+    #sc-cart.sc-multi .sc-offer:first-of-type { margin-top: 0 !important; }
+    #sc-cart.sc-multi .sc-offer .sc-check, #sc-cart.sc-multi .sc-offer .sc-offer-img { grid-row: auto; }
+    #sc-cart.sc-multi .sc-check { width: 20px; height: 20px; }
+    #sc-cart.sc-multi .sc-offer-img { width: 40px; height: 40px; }
+    #sc-cart.sc-multi .sc-badge { font-size: 9px; padding: 1px 5px; margin-bottom: 2px; }
+    #sc-cart.sc-multi .sc-offer-name { font-size: 12.5px; line-height: 1.25; }
+    #sc-cart.sc-multi .sc-offer-desc { font-size: 11px; line-height: 1.25; margin-top: 1px; }
+    #sc-cart.sc-multi .sc-offer-price { grid-column: 4; font-size: 13px; }
+    #sc-cart.sc-multi .sc-foot { padding: 8px 14px 10px; }
+    #sc-cart.sc-multi .sc-rows { gap: 2px; font-size: 13px; }
+    #sc-cart.sc-multi .sc-row.sc-total { font-size: 16px; }
+    #sc-cart.sc-multi .sc-buy { padding: 12px; margin-top: 6px; font-size: 16px; }
+    #sc-cart.sc-multi .sc-secure { margin-top: 3px; font-size: 11px; }
+    /* Celulares bem baixos (ex.: iPhone SE): tira o que é secundário pra
+       caber as 3 ofertas sem rolar. */
+    @media (max-height: 640px) {
+        #sc-cart.sc-multi .sc-promo, #sc-cart.sc-multi .sc-secure { display: none; }
+        #sc-cart.sc-multi .sc-item img { width: 36px; height: 36px; }
+        #sc-cart.sc-multi .sc-card { padding: 8px 10px; margin-bottom: 6px; }
+        #sc-cart.sc-multi .sc-buy { padding: 10px; }
     }`;
 
     var HTML = `
@@ -224,6 +268,7 @@
         var wrap = document.createElement('div');
         wrap.innerHTML = HTML;
         while (wrap.firstElementChild) document.body.appendChild(wrap.firstElementChild);
+        if (extraOffers().length) $('sc-cart').classList.add('sc-multi');
 
         $('sc-cart-overlay').addEventListener('click', close);
         document.querySelector('#sc-cart .sc-close').addEventListener('click', close);
