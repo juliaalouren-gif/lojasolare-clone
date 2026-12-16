@@ -16,7 +16,7 @@
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SOLARE - Luminária Ultra Solar de Parede Grande</title>
+    <title>SOLARE - Luminária Ultra Grande Solar de Parede</title>
     <link rel="preload" href="lum-nova-3.jpg" as="image">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -140,7 +140,7 @@
 
                     <div class="buy-options">
                         <div class="product-status">Novo | 2657 vendidos</div>
-                        <h2>Luminária Ultra Solar de Parede Grande [Pague 2 e Leve 4] <span class="verified-icon"></span></h2>
+                        <h2>Luminária Ultra Grande Solar de Parede [Pague 2 e Leve 4] <span class="verified-icon"></span></h2>
                         
                         <!-- Testimonial Summary -->
                         <div class="testimonial-summary">
@@ -199,15 +199,15 @@
                         <div class="option-group">
                             <label>Escolha seu kit:</label>
                             <div class="quantity-grid kit-grid">
-                                <div class="qty-card active" onclick="selectKit(2, 87.90, 129.90, this)">
+                                <div class="qty-card active" onclick="selectKit(2, 104.90, 129.90, this)">
                                     <span class="badge-qty">MAIS POPULAR</span>
                                     <span class="qty-num">PAGUE 1 LEVE 2</span>
-                                    <span class="qty-price">R$ 87,90</span>
+                                    <span class="qty-price">R$ 104,90</span>
                                 </div>
-                                <div class="qty-card" onclick="selectKit(4, 107.90, 199.90, this)">
+                                <div class="qty-card" onclick="selectKit(4, 124.90, 199.90, this)">
                                     <span class="badge-qty">MELHOR VALOR</span>
                                     <span class="qty-num">PAGUE 2 LEVE 4</span>
-                                    <span class="qty-price">R$ 107,90</span>
+                                    <span class="qty-price">R$ 124,90</span>
                                 </div>
                             </div>
                             <div class="kit-qty-row">
@@ -227,10 +227,10 @@
                                     <div class="price-details">
                                         <div class="old-price">DE <s id="original-price">R$ 129,90</s></div>
                                         <div class="current-price-row">
-                                            <span class="main-price" id="display-price">R$ 87,90</span>
-                                            <span class="discount-percent" id="discount-badge">↓ 32%</span>
+                                            <span class="main-price" id="display-price">R$ 104,90</span>
+                                            <span class="discount-percent" id="discount-badge">↓ 19%</span>
                                         </div>
-                                        <div class="installment-hint">em até 12x de <span id="inst-price">R$ 7,33</span></div>
+                                        <div class="installment-hint">em até 12x de <span id="inst-price">R$ 8,74</span></div>
                                         <button class="view-installments" id="toggle-inst-btn" onclick="toggleInstallmentDropdown()">Ver opções de parcelamento <i class="fas fa-chevron-down"></i></button>
                                         
                                         <!-- Pix Discount Row -->
@@ -240,7 +240,7 @@
                                                 <text x="28" y="27" font-family="Arial,sans-serif" font-weight="900" font-size="22" fill="#32BCAD">pix</text>
                                             </svg>
                                             <div class="pix-content">
-                                                <span class="pix-text"><strong>R$ <span id="pix-price">83,51</span></strong> no Pix <span class="pix-badge">5% OFF</span></span>
+                                                <span class="pix-text"><strong>R$ <span id="pix-price">99,66</span></strong> no Pix <span class="pix-badge">5% OFF</span></span>
                                             </div>
                                         </div>
 
@@ -249,7 +249,7 @@
                                             <div id="installments-table-container"></div>
                                         </div>
 
-                                        <div class="savings-badge" id="savings-badge">R$ 42,00 de desconto</div>
+                                        <div class="savings-badge" id="savings-badge">R$ 25,00 de desconto</div>
                                     </div>
                                 </div>
                             </div>
@@ -791,6 +791,13 @@
     // sobrescreve handleCheckout DEPOIS do script.js (defer), igual ao padrão
     // já usado nas outras páginas de produto. Não toca em nada do script.js.
     window.addEventListener('DOMContentLoaded', function() {
+        // Produto próprio (Ultra): o script.js compartilhado começa com o preço
+        // da luminária da home. Seleciona o kit padrão desta página pela mesma
+        // função de preço do site, pra todos os valores exibidos e o valor
+        // enviado ao checkout serem os da Ultra desde o carregamento.
+        var kitPadrao = document.querySelector('.kit-grid .qty-card.active');
+        if (kitPadrao && typeof window.selectKit === 'function') window.selectKit(2, 104.90, 129.90, kitPadrao);
+
         window.handleCheckout = function() {
             const activeLight = document.querySelector('.variant-btn.active[data-value]');
             if (activeLight) window.currentSelectedLight = activeLight.getAttribute('data-value');
@@ -809,7 +816,7 @@
                 price: window.currentSelectedPrice,
                 oldPrice: window.currentSelectedOldPrice,
                 light: window.currentSelectedLight,
-                product: 'solar',
+                product: 'ultra',
                 model: 'nova', // checkout e ofertas mostram as fotos do modelo novo
             });
             window.openCartDrawer(params);

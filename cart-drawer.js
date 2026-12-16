@@ -25,6 +25,7 @@
     var PRODUCT_INFO = {
         solar:      { name: 'Luminária Solar Solare' },
         promoupse:  { name: 'Luminária Solar Solare' },
+        ultra:      { name: 'Luminária Ultra Grande Solar de Parede' },
         led:        { name: 'Luminária LED Sem Fio Solare', img: 'https://lojaskazamestra.com.br/cdn/shop/files/luminariaLedPilhasPrincipal05_800x.jpg' },
         'lampada-led': { name: 'Lâmpada LED Solar Max', img: 'lampada-led-solar-max.png' },
         jardim:     { name: 'Luminária Solar Externa de Jardim' },

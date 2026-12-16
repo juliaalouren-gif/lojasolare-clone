@@ -57,6 +57,7 @@ const PRODUCT_LABELS = {
   'lampada-led': 'Lâmpada LED Solar Max',
   jardim: 'Luminária Espeto',
   promoupse: 'Luminária Solar — Promo Pague 1 Leve 2',
+  ultra: 'Luminária Ultra Grande Solar de Parede',
 };
 function fmtProduct(addr) {
   if (!addr) return '';
