@@ -199,10 +199,10 @@
                         <div class="option-group">
                             <label>Escolha seu kit:</label>
                             <div class="quantity-grid kit-grid">
-                                <div class="qty-card active" onclick="selectKit(2, 87.90, 129.90, this)">
+                                <div class="qty-card active" onclick="selectKit(2, 78.90, 129.90, this)">
                                     <span class="badge-qty">MAIS POPULAR</span>
                                     <span class="qty-num">PAGUE 1 LEVE 2</span>
-                                    <span class="qty-price">R$ 87,90</span>
+                                    <span class="qty-price">R$ 78,90</span>
                                 </div>
                                 <div class="qty-card" onclick="selectKit(4, 107.90, 199.90, this)">
                                     <span class="badge-qty">MELHOR VALOR</span>
@@ -227,10 +227,10 @@
                                     <div class="price-details">
                                         <div class="old-price">DE <s id="original-price">R$ 129,90</s></div>
                                         <div class="current-price-row">
-                                            <span class="main-price" id="display-price">R$ 87,90</span>
-                                            <span class="discount-percent" id="discount-badge">↓ 32%</span>
+                                            <span class="main-price" id="display-price">R$ 78,90</span>
+                                            <span class="discount-percent" id="discount-badge">↓ 39%</span>
                                         </div>
-                                        <div class="installment-hint">em até 12x de <span id="inst-price">R$ 7,33</span></div>
+                                        <div class="installment-hint">em até 12x de <span id="inst-price">R$ 6,58</span></div>
                                         <button class="view-installments" id="toggle-inst-btn" onclick="toggleInstallmentDropdown()">Ver opções de parcelamento <i class="fas fa-chevron-down"></i></button>
                                         
                                         <!-- Pix Discount Row -->
@@ -240,7 +240,7 @@
                                                 <text x="28" y="27" font-family="Arial,sans-serif" font-weight="900" font-size="22" fill="#32BCAD">pix</text>
                                             </svg>
                                             <div class="pix-content">
-                                                <span class="pix-text"><strong>R$ <span id="pix-price">83,51</span></strong> no Pix <span class="pix-badge">5% OFF</span></span>
+                                                <span class="pix-text"><strong>R$ <span id="pix-price">74,96</span></strong> no Pix <span class="pix-badge">5% OFF</span></span>
                                             </div>
                                         </div>
 
@@ -249,7 +249,7 @@
                                             <div id="installments-table-container"></div>
                                         </div>
 
-                                        <div class="savings-badge" id="savings-badge">R$ 42,00 de desconto</div>
+                                        <div class="savings-badge" id="savings-badge">R$ 51,00 de desconto</div>
                                     </div>
                                 </div>
                             </div>
@@ -826,6 +826,11 @@
     // sobrescreve handleCheckout DEPOIS do script.js (defer), igual ao padrão
     // já usado nas outras páginas de produto. Não toca em nada do script.js.
     window.addEventListener('DOMContentLoaded', function() {
+        // Pague 1 Leve 2 desta página: R$ 78,90 (script.js começa com 87,90)
+        if (window.currentSelectedQty === 2 && window.currentSelectedPrice === 87.90) {
+            window.currentSelectedPrice = 78.90;
+            if (typeof currentKitBasePrice !== 'undefined') { currentKitBasePrice = 78.90; currentSelectedPrice = 78.90; }
+        }
         window.handleCheckout = function() {
             const activeLight = document.querySelector('.variant-btn.active[data-value]');
             if (activeLight) window.currentSelectedLight = activeLight.getAttribute('data-value');

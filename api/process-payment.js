@@ -82,14 +82,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Quantidade inválida.' });
     // O valor vem do navegador, então é conferido contra a tabela de preços do servidor
     // (o cliente pode comprar o mesmo kit várias vezes via "Quantos kits?")
-    const validTotal = isValidOrderTotal({
+    const priceCheck = {
       productType:   productType || 'solar',
       quantity:      parsedQty,
       shippingPrice: shippingPrice,
       bumpTotal,
       isPix:         paymentMethodId === 'pix',
       totalPrice:    parsedTotal,
-    });
+    };
+    // A premiummm.html vende a mesma luminária ("solar") com o Pague 1 Leve 2 mais barato
+    const validTotal = isValidOrderTotal(priceCheck)
+      || ((productType || 'solar') === 'solar' && isValidOrderTotal({ ...priceCheck, productType: 'premiummm' }));
     if (!validTotal) {
       console.warn('[Preço] Pedido recusado por divergência', {
         productType, quantity: parsedQty, shippingPrice, paymentMethodId, orderBumps, enviado: parsedTotal,
