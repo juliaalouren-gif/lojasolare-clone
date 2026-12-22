@@ -110,14 +110,14 @@ export default async function handler(req, res) {
     // Robôs disparam dezenas de compras no cartão por minuto, cada uma com
     // nome/CPF diferente. Duas travas, só para cartão (Pix segue normal):
     //  1. no máximo CARD_MAX_PER_IP tentativas por IP a cada 60 min;
-    //  2. "disjuntor": se houver CARD_BREAKER_REJECTS recusas de cartão nos
-    //     últimos 30 min na loja toda, o cartão fica pausado e o cliente é
-    //     orientado a pagar com Pix.
+    //  2. "disjuntor": 3 recusas seguidas de cartão na loja toda pausam o
+    //     cartão por 20 min; o cliente é orientado a pagar com Pix.
     // Tentativas bloqueadas não chegam na Stone nem viram pedido.
     const clientIpGuard = getClientIp(req) || '';
     if (!isPix) {
       const CARD_MAX_PER_IP = 3;
-      const CARD_BREAKER_REJECTS = 8;
+      const CARD_BREAKER_STREAK = 3;   // recusas seguidas
+      const CARD_PAUSE_MIN = 20;       // minutos de pausa
       const now = Date.now();
       try {
         if (clientIpGuard) {
@@ -132,14 +132,20 @@ export default async function handler(req, res) {
             return res.status(429).json({ error: 'Muitas tentativas no cartão. Para concluir sua compra agora, escolha pagar com Pix (aprovação na hora e 5% de desconto).' });
           }
         }
-        const { count: rejectCount } = await supabase
+        // Disjuntor: 3 recusas seguidas no cartão (na loja toda) pausam o
+        // cartão por CARD_PAUSE_MIN minutos, contados da última recusa.
+        // Depois disso volta sozinho; novas 3 recusas seguidas pausam de novo.
+        const { data: lastCard } = await supabase
           .from('orders')
-          .select('id', { count: 'exact', head: true })
+          .select('status, created_at')
           .eq('payment_method', 'credit_card')
-          .eq('status', 'rejected')
-          .gte('created_at', new Date(now - 30 * 60 * 1000).toISOString());
-        if ((rejectCount || 0) >= CARD_BREAKER_REJECTS) {
-          console.warn('[Antifraude] Disjuntor de cartão ativo', { rejectCount, ip: clientIpGuard });
+          .order('created_at', { ascending: false })
+          .limit(CARD_BREAKER_STREAK);
+        const streak = (lastCard || []).length === CARD_BREAKER_STREAK
+          && lastCard.every(o => o.status === 'rejected');
+        const lastAt = lastCard?.[0]?.created_at ? new Date(lastCard[0].created_at).getTime() : 0;
+        if (streak && now - lastAt < CARD_PAUSE_MIN * 60 * 1000) {
+          console.warn('[Antifraude] Cartão pausado após recusas seguidas', { ip: clientIpGuard, ultimaRecusa: lastCard[0].created_at });
           return res.status(429).json({ error: 'Pagamento com cartão temporariamente indisponível. Conclua sua compra com Pix: aprovação na hora e 5% de desconto.' });
         }
       } catch (e) {
