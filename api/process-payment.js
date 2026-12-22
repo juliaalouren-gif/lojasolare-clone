@@ -105,6 +105,48 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Método de pagamento inválido.' });
 
     const isPix = paymentMethodId === 'pix';
+
+    // ── Proteção contra teste de cartões roubados (card testing) ──────
+    // Robôs disparam dezenas de compras no cartão por minuto, cada uma com
+    // nome/CPF diferente. Duas travas, só para cartão (Pix segue normal):
+    //  1. no máximo CARD_MAX_PER_IP tentativas por IP a cada 60 min;
+    //  2. "disjuntor": se houver CARD_BREAKER_REJECTS recusas de cartão nos
+    //     últimos 30 min na loja toda, o cartão fica pausado e o cliente é
+    //     orientado a pagar com Pix.
+    // Tentativas bloqueadas não chegam na Stone nem viram pedido.
+    const clientIpGuard = getClientIp(req) || '';
+    if (!isPix) {
+      const CARD_MAX_PER_IP = 3;
+      const CARD_BREAKER_REJECTS = 8;
+      const now = Date.now();
+      try {
+        if (clientIpGuard) {
+          const { count: ipCount } = await supabase
+            .from('orders')
+            .select('id', { count: 'exact', head: true })
+            .eq('payment_method', 'credit_card')
+            .gte('created_at', new Date(now - 60 * 60 * 1000).toISOString())
+            .eq('customer_address->>ip', clientIpGuard);
+          if ((ipCount || 0) >= CARD_MAX_PER_IP) {
+            console.warn('[Antifraude] Cartão bloqueado por excesso de tentativas no IP', { ip: clientIpGuard, ipCount });
+            return res.status(429).json({ error: 'Muitas tentativas no cartão. Para concluir sua compra agora, escolha pagar com Pix (aprovação na hora e 5% de desconto).' });
+          }
+        }
+        const { count: rejectCount } = await supabase
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .eq('payment_method', 'credit_card')
+          .eq('status', 'rejected')
+          .gte('created_at', new Date(now - 30 * 60 * 1000).toISOString());
+        if ((rejectCount || 0) >= CARD_BREAKER_REJECTS) {
+          console.warn('[Antifraude] Disjuntor de cartão ativo', { rejectCount, ip: clientIpGuard });
+          return res.status(429).json({ error: 'Pagamento com cartão temporariamente indisponível. Conclua sua compra com Pix: aprovação na hora e 5% de desconto.' });
+        }
+      } catch (e) {
+        console.error('[Antifraude] Falha ao checar tentativas:', e?.message || e);
+      }
+    }
+
     const nameParts = customerName.trim().split(/\s+/);
     const firstName  = nameParts[0];
     const lastName   = nameParts.slice(1).join(' ') || firstName;
@@ -309,7 +351,7 @@ export default async function handler(req, res) {
       customer_email:      customerEmail,
       customer_cpf:        customerCpf,
       customer_phone:      customerPhone,
-      customer_address:    { ...customerAddress, orderBumps: orderBumps || {}, productType: productType || 'solar' },
+      customer_address:    { ...customerAddress, orderBumps: orderBumps || {}, productType: productType || 'solar', ip: clientIpGuard || null },
       product_quantity:    quantity,
       product_light_color: lightColor,
       total_price:         totalPrice,
