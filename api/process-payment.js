@@ -6,6 +6,7 @@ import { sendWhatsApp } from '../lib/whatsapp.js';
 import { isValidOrderTotal } from '../lib/order-pricing.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus, buildMpPayer, getMpProductInfo, buildMpAdditionalInfo, getClientIp } from '../lib/mercadopago.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus, buildPagarmeCustomer } from '../lib/pagarme.js';
+import { appmaxRequest, mapAppmaxStatus, buildAppmaxCustomer, saoPauloDateTime, appmaxErrorMessage } from '../lib/appmax.js';
 import { upsertBrevoContact, BREVO_LISTS } from '../lib/brevo.js';
 
 const supabase = createClient(
@@ -16,7 +17,8 @@ const supabase = createClient(
 // Chave de configuração: qual gateway processa os pagamentos agora.
 // 'mercadopago' (padrão) ou 'pagarme'. Trocar isso é a "virada de chave" —
 // nenhum outro código muda quando se testa/ativa a Stone.
-const ACTIVE_GATEWAY = process.env.ACTIVE_PAYMENT_GATEWAY === 'pagarme' ? 'pagarme' : 'mercadopago';
+const ACTIVE_GATEWAY = ['pagarme', 'appmax'].includes(process.env.ACTIVE_PAYMENT_GATEWAY)
+  ? process.env.ACTIVE_PAYMENT_GATEWAY : 'mercadopago';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
@@ -166,7 +168,83 @@ export default async function handler(req, res) {
     let gatewayPaymentId, paymentStatus, rejectionReason = null;
     let qrCode = null, qrCodeBase64 = null, qrCodeUrl = null;
 
-    if (ACTIVE_GATEWAY === 'pagarme') {
+    if (ACTIVE_GATEWAY === 'appmax') {
+      // ── Appmax: cliente → pedido → pagamento (cartão ou Pix) ─────
+      // Valores em centavos. O pedido leva o total final (kit + frete +
+      // extras) num único item, igual era na Stone.
+      const totalCents = Math.round(parsedTotal * 100);
+      const custRes = await appmaxRequest('POST', '/v1/customers', buildAppmaxCustomer({
+        firstName, lastName, email: customerEmail, cpf: cpfDigits,
+        phone: customerPhone, address: customerAddress, ip: clientIpGuard,
+      }));
+      const appmaxCustomerId = custRes.data?.data?.customer?.id;
+      if (!custRes.ok || !appmaxCustomerId) {
+        console.error('[Appmax] Erro ao criar cliente', custRes.status, JSON.stringify(custRes.data));
+        return res.status(400).json({ error: 'Não foi possível processar seus dados. Confira nome, e-mail, telefone e CPF e tente novamente.' });
+      }
+
+      const ordRes = await appmaxRequest('POST', '/v1/orders', {
+        customer_id: appmaxCustomerId,
+        products: [{
+          sku: productInfo.id,
+          name: `${productName || productInfo.title} — Kit ${parsedQty} unidades`,
+          quantity: 1,
+          unit_value: totalCents,
+          type: 'physical',
+        }],
+        shipping_value: 0, // o frete já está somado no valor do item
+        discount_value: 0,
+        metadata: { internal_order_id: internalOrderId },
+      });
+      const appmaxOrderId = ordRes.data?.data?.order?.id;
+      if (!ordRes.ok || !appmaxOrderId) {
+        console.error('[Appmax] Erro ao criar pedido', ordRes.status, JSON.stringify(ordRes.data));
+        return res.status(400).json({ error: 'Não foi possível criar o pedido. Tente novamente em instantes.' });
+      }
+      gatewayPaymentId = String(appmaxOrderId);
+
+      if (isPix) {
+        const pixRes = await appmaxRequest('POST', '/v1/payments/pix', {
+          order_id: appmaxOrderId,
+          payment_data: { pix: {
+            document_number: cpfDigits,
+            expiration_date: saoPauloDateTime(new Date(Date.now() + 30 * 60 * 1000)), // 30 minutos
+          } },
+        });
+        const pay = pixRes.data?.data?.payment;
+        if (!pixRes.ok || !pay?.pix_emv) {
+          console.error('[Appmax] Erro ao gerar Pix', pixRes.status, JSON.stringify(pixRes.data));
+          return res.status(400).json({ error: 'Não foi possível gerar o Pix no momento. Tente novamente em instantes ou use o cartão.' });
+        }
+        paymentStatus = 'pending';
+        qrCode = pay.pix_emv;
+        qrCodeBase64 = pay.pix_qrcode || null;
+      } else {
+        const cardRes = await appmaxRequest('POST', '/v1/payments/credit-card', {
+          order_id: appmaxOrderId,
+          customer_id: appmaxCustomerId,
+          payment_data: { credit_card: {
+            token: cardToken,
+            holder_document_number: cpfDigits,
+            holder_name: String(customerName).trim(),
+            installments: parseInt(installments) || 1,
+            soft_descriptor: 'SOLARE',
+          } },
+        });
+        if (cardRes.ok) {
+          paymentStatus = mapAppmaxStatus(cardRes.data?.data?.order?.status, false);
+          if (paymentStatus === 'pending' && cardRes.data?.data?.outcome?.type === 'authorized') paymentStatus = 'approved';
+        } else {
+          paymentStatus = 'rejected';
+        }
+        if (paymentStatus === 'rejected') {
+          const technicalReason = appmaxErrorMessage(cardRes.data, 'Pagamento não autorizado.');
+          console.warn('[Appmax] Cartão recusado', { orderId: appmaxOrderId, http: cardRes.status, technicalReason });
+          rejectionReason = technicalReason;
+        }
+      }
+
+    } else if (ACTIVE_GATEWAY === 'pagarme') {
       // ── Montar e chamar pedido na Pagar.me/Stone (API v5) ────────
       const orderBody = {
         items: [{

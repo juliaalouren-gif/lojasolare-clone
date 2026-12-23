@@ -1683,7 +1683,35 @@
     // Pagar.me/Stone (POST /tokens com a chave pública). Nos dois casos o
     // dado sensível do cartão nunca toca o nosso servidor.
     async function createCardToken(cardFields) {
-        const { gateway, mp_public_key, pagarme_public_key } = await getGatewayConfig();
+        const { gateway, mp_public_key, pagarme_public_key, appmax_external_id } = await getGatewayConfig();
+
+        if (gateway === 'appmax') {
+            // Mesmo endereço e formato usados pelo script oficial da Appmax
+            // (appmax.min.js); o cartão vai direto do navegador pra Appmax.
+            try {
+                const yy = String(cardFields.cardExpirationYear || '').slice(-2);
+                const res = await fetch('https://hdixjlm06b.execute-api.sa-east-1.amazonaws.com/production/v1/payments/tokenize', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'external-id': appmax_external_id },
+                    body: JSON.stringify({ payment_data: { credit_card: {
+                        number:           cardFields.cardNumber,
+                        holder_name:      cardFields.cardholderName,
+                        expiration_month: String(cardFields.cardExpirationMonth).padStart(2, '0'),
+                        expiration_year:  yy,
+                        cvv:              cardFields.securityCode,
+                    } } }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data?.data?.token) {
+                    console.error('Appmax tokenize error:', res.status, data);
+                    return { error: 'Não foi possível validar o cartão. Confira os dados ou pague com Pix.' };
+                }
+                return { id: data.data.token };
+            } catch (e) {
+                console.error('Appmax tokenize exception:', e);
+                return { error: 'Não foi possível validar o cartão. Confira os dados ou pague com Pix.' };
+            }
+        }
 
         if (gateway === 'pagarme') {
             const res = await fetch(`https://api.pagar.me/core/v5/tokens?appId=${encodeURIComponent(pagarme_public_key)}`, {
@@ -1723,7 +1751,7 @@
     async function detectCardPaymentMethodId(number) {
         try {
             const { gateway, mp_public_key } = await getGatewayConfig();
-            if (gateway === 'pagarme') return null;
+            if (gateway === 'pagarme' || gateway === 'appmax') return null;
             const mp = await getMpInstance(mp_public_key);
             const bin = number.slice(0, 6);
             const pmData = await mp.getPaymentMethods({ bin });
@@ -1803,7 +1831,7 @@
             // Segundo token, só para salvar o cartão (upsell 1-click da home).
             // Falhar aqui nunca atrapalha a compra.
             let saveCardToken = null;
-            if (productType === 'solar') {
+            if (productType === 'solar' && (await getGatewayConfig()).gateway === 'mercadopago') {
                 try { saveCardToken = (await createCardToken(cardFields))?.id || null; } catch (_) {}
             }
 

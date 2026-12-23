@@ -15,6 +15,7 @@ import { createClient } from '@supabase/supabase-js';
 import { sendPixReminder, sendPixReminder2h, sendPixReminder4h, notifyPaymentApproved, notifyPixExpired, schedulePostPurchaseEmails, scheduleUpsellOfferEmail } from '../lib/send-notification.js';
 import { sendWhatsApp } from '../lib/whatsapp.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
+import { getAppmaxOrderStatus } from '../lib/appmax.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
 
 const supabase = createClient(
@@ -74,12 +75,16 @@ export default async function handler(req, res) {
         // Confere o status real antes de mandar — webhook pode ainda não
         // ter chegado, mas o cliente já pode ter pago.
         const isPagarme = order.payment_gateway === 'pagarme';
-        const chargeRes = isPagarme
+        const isAppmax = order.payment_gateway === 'appmax';
+        const appmaxStatus = isAppmax ? await getAppmaxOrderStatus(order.mp_payment_id, true) : null;
+        const chargeRes = isAppmax
+          ? { ok: !!appmaxStatus, json: async () => ({}) }
+          : isPagarme
           ? await fetch(`${PAGARME_BASE}/charges/${order.mp_payment_id}`, { headers: pagarmeAuthHeader() })
           : await fetch(`${MP_BASE}/v1/payments/${order.mp_payment_id}`, { headers: mpAuthHeader() });
         if (chargeRes.ok) {
           const chargeData = await chargeRes.json();
-          const liveStatus = isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
+          const liveStatus = isAppmax ? appmaxStatus : isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
           let flippedToApproved = false;
           if (liveStatus === 'approved') {
             // Só notifica se for este cron que mudou o pedido para aprovado

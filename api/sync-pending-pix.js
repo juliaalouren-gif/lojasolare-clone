@@ -10,6 +10,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { notifyPaymentApproved, schedulePostPurchaseEmails } from '../lib/send-notification.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
+import { getAppmaxOrderStatus } from '../lib/appmax.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
 
 const supabase = createClient(
@@ -50,6 +51,11 @@ export default async function handler(req, res) {
 
     for (const order of pendingOrders) {
       try {
+        let newStatus;
+        if (order.payment_gateway === 'appmax') {
+          newStatus = await getAppmaxOrderStatus(order.mp_payment_id, true);
+          if (!newStatus) continue;
+        } else {
         const isPagarme = order.payment_gateway === 'pagarme';
         const chargeRes = isPagarme
           ? await fetch(`${PAGARME_BASE}/charges/${order.mp_payment_id}`, { headers: pagarmeAuthHeader() })
@@ -58,7 +64,8 @@ export default async function handler(req, res) {
         if (!chargeRes.ok) continue;
 
         const chargeData = await chargeRes.json();
-        const newStatus = isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
+        newStatus = isPagarme ? mapChargeStatus(chargeData.status) : mapPaymentStatus(chargeData.status);
+        }
 
         if (newStatus === 'approved') {
           // Atualiza Supabase — se outro caminho (webhook, página de obrigado)

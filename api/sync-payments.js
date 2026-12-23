@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { notifyPaymentApproved, schedulePostPurchaseEmails } from '../lib/send-notification.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
+import { getAppmaxOrderStatus } from '../lib/appmax.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
 
 const supabase = createClient(
@@ -58,6 +59,8 @@ export default async function handler(req, res) {
             const pbStatus = d.charges?.[0]?.status || d.qr_codes?.[0]?.status || d.status;
             newStatus = PB_STATUS_MAP[pbStatus] || null;
           }
+        } else if (order.payment_gateway === 'appmax') {
+          newStatus = await getAppmaxOrderStatus(pid, order.payment_method === 'pix');
         } else if (order.payment_gateway === 'pagarme' || (!order.payment_gateway && !/^\d+$/.test(String(pid)))) {
           // Pagar.me/Stone — coluna explícita nos pedidos novos; fallback por
           // formato do id (ch_...) só pra pedidos bem antigos sem a coluna.

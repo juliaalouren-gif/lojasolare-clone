@@ -3,6 +3,7 @@ import { notifyPaymentApproved, schedulePostPurchaseEmails } from '../lib/send-n
 import { sendMetaEvent } from '../lib/meta-capi.js';
 import { MP_BASE, mpAuthHeader, mapPaymentStatus } from '../lib/mercadopago.js';
 import { PAGARME_BASE, pagarmeAuthHeader, mapChargeStatus } from '../lib/pagarme.js';
+import { getAppmaxOrderStatus } from '../lib/appmax.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -31,6 +32,11 @@ export default async function handler(req, res) {
     }
 
     // 2. Consultar diretamente na API do gateway que processou esse pedido
+    let mpStatus;
+    if (order?.payment_gateway === 'appmax') {
+      mpStatus = await getAppmaxOrderStatus(payment_id, order.payment_method === 'pix');
+      if (!mpStatus) return res.status(200).json({ status: order?.status || 'pending' });
+    } else {
     const isPagarme = order?.payment_gateway === 'pagarme';
     const gatewayRes = isPagarme
       ? await fetch(`${PAGARME_BASE}/charges/${payment_id}`, { headers: pagarmeAuthHeader() })
@@ -41,7 +47,8 @@ export default async function handler(req, res) {
     }
 
     const paymentData = await gatewayRes.json();
-    const mpStatus = isPagarme ? mapChargeStatus(paymentData.status) : mapPaymentStatus(paymentData.status);
+    mpStatus = isPagarme ? mapChargeStatus(paymentData.status) : mapPaymentStatus(paymentData.status);
+    }
 
     if (mpStatus === 'approved') {
       // Atualizar Supabase — só quem efetivamente muda para "approved" envia
