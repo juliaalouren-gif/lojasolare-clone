@@ -219,6 +219,9 @@ export default async function handler(req, res) {
         paymentStatus = 'pending';
         qrCode = pay.pix_emv;
         qrCodeBase64 = pay.pix_qrcode || null;
+        // A imagem é grande demais pra ir na URL da página de obrigado:
+        // a página carrega de /api/pix-qr (ver resposta abaixo).
+        if (qrCodeBase64) qrCodeUrl = `/api/pix-qr?o=${internalOrderId}`;
       } else {
         const cardRes = await appmaxRequest('POST', '/v1/payments/credit-card', {
           order_id: appmaxOrderId,
@@ -600,7 +603,7 @@ export default async function handler(req, res) {
       id:              gatewayPaymentId,
       orderId:         order?.id || null,
       qr_code:         isPix ? qrCode : null,
-      qr_code_base64:  isPix ? qrCodeBase64 : null,
+      qr_code_base64:  isPix && ACTIVE_GATEWAY !== 'appmax' ? qrCodeBase64 : null,
       qr_code_url:     isPix ? qrCodeUrl : null,
     });
 
